@@ -1,0 +1,528 @@
+import { api, scriptLibrary, timeLabel } from './script_library.js';
+import { KaraokeRenderer } from './karaoke_renderer.js';
+import { ScrollController } from './scroll_controller.js';
+import { SpeechClient } from './speech_client.js';
+import { studioMicTest } from './mic_test.js';
+
+const $ = id => document.getElementById(id);
+const root = document.documentElement;
+const defaults = {
+  mode:'voice', family:'sans', size:64, line:1.45, spacing:0, align:'center', width:82,
+  speed:65, damping:220, eye:38, marker:'Pointers', delay:'0', device:'',
+  theme:0, foreground:'#ffffff', background:'#000000', dim:30,
+  flipH:false, flipV:false, debug:false
+};
+const families = {
+  sans:'"Segoe UI", Arial, sans-serif',
+  serif:'Georgia, "Times New Roman", serif',
+  mono:'Consolas, "Courier New", monospace'
+};
+const themes = [
+  ['#ffffff','#000000'], ['#ffed42','#000000'], ['#ffb342','#000000'],
+  ['#6aff87','#000000'], ['#191b20','#fcf9f0']
+];
+const prefs = {...defaults};
+try { Object.assign(prefs, JSON.parse(localStorage.getItem('cue.settings'))); } catch {}
+let analysis, scriptText, editTimer, toastTimer, quietTimer;
+let presenting = false, playing = false, starting = false, generation = 0;
+let playedMs = 0, startedAt = 0, elapsedSeconds = 0;
+let lastAlignment, lastUpdate, eyeY, requestNumber = 0;
+let lastMicUpdate = 0;
+const scroll = new ScrollController($('track'));
+const karaoke = new KaraokeRenderer($('track'), seek, layout);
+const voice = new SpeechClient(alignment, ms => $('rtt').textContent = ms.toFixed(1) + ' ms', error => {
+  if (micTest.active) return micTest.stop(error);
+  if (presenting && prefs.mode === 'voice' && (playing || starting)) pause();
+  notify(error);
+});
+const micTest = studioMicTest(voice, microphones);
+
+function notify(message) {
+  clearTimeout(toastTimer);
+  $('toast').textContent = message;
+  $('toast').hidden = false;
+  toastTimer = setTimeout(() => $('toast').hidden = true, 3300);
+}
+
+function icon(id) {
+  const svg = document.createElement('template');
+  svg.innerHTML = '<svg class="ico" aria-hidden="true"><use href="#i-' + id + '"/></svg>';
+  return svg.content.firstChild;
+}
+
+function renderSample() {
+  const excerpt = $('excerpt');
+  excerpt.replaceChildren();
+  const tokens = analysis?.tokens.slice(0, 28) || [];
+  tokens.forEach(({raw}, i) => {
+    const word = document.createElement('span');
+    word.textContent = raw;
+    if (i) excerpt.append(' ');
+    excerpt.append(word);
+  });
+  alignSample();
+}
+
+function alignSample() {
+  const excerpt = $('excerpt');
+  const words = [...excerpt.children];
+  if (!words.length || !excerpt.offsetWidth) return;
+  const first = words[0].offsetTop;
+  const secondLine = words.findIndex(word => word.offsetTop > first);
+  const active = secondLine < 0 ? Math.floor(words.length / 3) : secondLine;
+  const y = words[active].offsetTop + words[active].offsetHeight / 2;
+  excerpt.style.transform = 'translateY(' + -y + 'px)';
+  words.forEach((word, i) => {
+    word.className = i < active ? 'is-spoken' : i === active ? 'is-active' : '';
+  });
+}
+new ResizeObserver(alignSample).observe($('excerpt'));
+
+function updateRate() {
+  if (!analysis) return;
+  const {word_count:words, syllable_count:syllables} = analysis.stats;
+  const ctx = document.createElement('canvas').getContext('2d');
+  ctx.font = '600 ' + prefs.size + 'px ' + families[prefs.family];
+  const width = innerWidth * prefs.width / 100;
+  let lines = 1, used = 0;
+  const space = ctx.measureText(' ').width + prefs.spacing;
+  for (const token of analysis.tokens) {
+    const advance = ctx.measureText(token.raw).width + token.raw.length * prefs.spacing;
+    if (token.space.includes('\n') || (used && used + advance > width)) {
+      lines += token.space.split('\n').length - 1 || 1;
+      used = 0;
+    }
+    used += advance + space;
+  }
+  const factor = 60 * prefs.speed / (lines * prefs.size * prefs.line);
+  $('rate').textContent = Math.round(syllables * factor) + ' SPM · ' + Math.round(words * factor) + ' WPM';
+  $('multiplier').textContent = (.1 + (prefs.speed - 5) * 19.9 / 645).toFixed(1) + '×';
+}
+
+function edited() {
+  clearTimeout(editTimer);
+  $('start').disabled = true;
+  const id = ++requestNumber;
+  const text = $('text').value;
+  editTimer = setTimeout(async () => {
+    try {
+      const result = await api('tokenize', 'POST', {text});
+      if (id !== requestNumber) return;
+      analysis = result;
+      scriptText = text;
+      const stats = result.stats;
+      $('words').textContent = stats.word_count + ' words';
+      $('syllables').textContent = stats.syllable_count + ' syllables';
+      $('duration').textContent = timeLabel(stats.estimated_seconds_at_150wpm);
+      $('start').disabled = !stats.word_count;
+      renderSample();
+      updateRate();
+    } catch (error) { notify(error.message); }
+  }, 140);
+}
+
+function pressed(id, state) {
+  $(id).setAttribute('aria-pressed', String(state));
+}
+
+function settings() {
+  try { localStorage.setItem('cue.settings', JSON.stringify(prefs)); } catch {}
+  const p = prefs;
+  const manual = p.mode === 'manual';
+  const [fg, bg] = themes[p.theme] || [p.foreground, p.background];
+  const vars = {
+    'tp-fg':fg, 'tp-bg':bg, 'tp-size':p.size + 'px', 'tp-line':p.line, 'tp-width':p.width + '%',
+    'tp-spacing':p.spacing + 'px', 'tp-family':families[p.family], 'tp-align':p.align,
+    'tp-dim-opacity':p.dim / 100, 'tp-eye':p.eye + '%',
+    'preview-size':p.size * .46 + 'px', 'preview-spacing':p.spacing * .46 + 'px',
+    'flip-h':p.flipH ? -1 : 1, 'flip-v':p.flipV ? -1 : 1,
+    accent:p.theme === 4 ? '#08715c' : '#71e6c0'
+  };
+  for (const [key, value] of Object.entries(vars)) root.style.setProperty('--' + key, value);
+  document.body.dataset.marker = p.marker;
+  document.querySelectorAll('[data-setting]').forEach(input => {
+    const value = p[input.id];
+    if (input.type === 'checkbox') input.checked = value;
+    else input.value = value;
+    if (input.type === 'range') {
+      $(input.id + '-value').value = value;
+      input.style.setProperty('--fill', 100 * (value - input.min) / (input.max - input.min) + '%');
+    }
+  });
+  document.querySelectorAll('[data-theme]').forEach((button, i) => {
+    button.style.setProperty('--fg', themes[i]?.[0]);
+    button.style.setProperty('--bg', themes[i]?.[1]);
+    button.setAttribute('aria-pressed', String(p.theme === i));
+  });
+  document.querySelectorAll('[data-size]').forEach(button =>
+    button.setAttribute('aria-pressed', String(p.size === +button.dataset.size)));
+  $('custom').hidden = p.theme !== 5;
+  $('speed-row').hidden = $('paddle').hidden = $('velocity').hidden = !manual;
+  $('debug-card').hidden = !p.debug;
+  for (const id of ['manual','voice']) pressed(id, p.mode === id);
+  for (const id of ['left','center']) pressed(id, p.align === id);
+  pressed('flipH', p.flipH);
+  pressed('flipV', p.flipV);
+  pressed('mirror', p.flipH);
+  pressed('mirrorV', p.flipV);
+  pressed('diagnostics', p.debug);
+  $('mode').replaceChildren(icon(manual ? 'manual' : 'mic'), manual ? 'Manual' : 'Voice Follow');
+  $('px').textContent = p.size + 'px';
+  $('pxs').textContent = p.speed + ' px/s';
+  Object.assign(scroll, {mode:p.mode, speed:p.speed, damping:p.damping});
+  if (!presenting) alignSample();
+  if (!presenting && manual) updateRate();
+}
+
+function change(key, value) {
+  if (key === 'device' || key === 'mode') micTest.stop();
+  if ($(key)?.type === 'range') {
+    const input = $(key);
+    input.value = value;
+    value = input.valueAsNumber;
+  }
+  prefs[key] = value;
+  settings();
+  if (presenting && key === 'size') karaoke.measure();
+}
+
+async function microphones() {
+  if (!navigator.mediaDevices) return;
+  const devices = await navigator.mediaDevices.enumerateDevices();
+  const select = $('device');
+  select.replaceChildren(new Option('Default microphone', ''));
+  let count = 0;
+  for (const device of devices) {
+    if (device.kind !== 'audioinput' || !device.deviceId || device.deviceId === 'default') continue;
+    select.add(new Option(device.label || 'Microphone ' + ++count, device.deviceId));
+  }
+  select.value = prefs.device;
+  if (select.selectedIndex < 0) select.value = '';
+}
+
+function layout() {
+  if (!presenting || !karaoke.offsets?.length) return;
+  eyeY = innerHeight * prefs.eye / 100;
+  scroll.min = karaoke.offsets[0] - eyeY;
+  scroll.max = karaoke.offsets.at(-1) - eyeY;
+  scroll.seek(activeY(), true);
+}
+
+function activeY() {
+  return (karaoke.offsets[karaoke.active] ?? karaoke.offsets.at(-1)) - eyeY;
+}
+
+function updateMicStatus() {
+  const status = $('mic-status');
+  status.hidden = !playing || prefs.mode !== 'voice';
+  if (status.hidden) {
+    status.textContent = '';
+    return;
+  }
+  const {label, state, framesSent} = voice.captureStatus;
+  status.textContent = 'Mic: ' + label + ' · ' + state + ' · ' + framesSent + ' frames';
+}
+
+function debug() {
+  const a = lastAlignment;
+  const live = Boolean(a?.on_script && scroll.onScript);
+  $('badge').textContent = live ? 'On script' : !playing ? 'Paused' : prefs.mode === 'manual' ? 'Manual' : 'Waiting';
+  $('badge').classList.toggle('live', live);
+  $('segment').textContent = 'ASR segment ' + (a?.segment_id ?? '—');
+  $('partial').textContent = a?.partial_text || '—';
+  $('cursor').textContent = 'Cursor ' + karaoke.cursor + ' / ' + karaoke.tokens.length + ' · ' +
+    (karaoke.tokens[karaoke.active]?.raw ?? 'End');
+  $('confidence').textContent = (a?.speaking_rate_sps || 0).toFixed(1) + ' syl/s · ' +
+    Math.round(100 * (a?.confidence || 0)) + '% confidence';
+  const active = playing && prefs.mode === 'voice';
+  $('rms').hidden = !active;
+  $('rms').value = active ? a?.rms || 0 : 0;
+  if (active) {
+    $('vad').textContent = 'RMS ' + (a?.rms || 0).toFixed(3) + (a?.vad_speech ? ' · Speech' : ' · Quiet');
+  } else {
+    $('vad').textContent = starting && prefs.mode === 'voice' ? 'Starting microphone…' : 'Mic off (press Space)';
+  }
+}
+
+function alignment(msg) {
+  if (!presenting) return;
+  lastAlignment = msg;
+  lastUpdate = performance.now();
+  if (prefs.mode === 'voice' && playing && !msg.ack) {
+    karaoke.update(msg.cursor_index);
+    scroll.target = activeY();
+    scroll.onScript = msg.on_script;
+    const line = prefs.size * prefs.line;
+    const lines = (scroll.max - scroll.min) / line + 1;
+    scroll.feed = msg.speaking_rate_sps * line * lines / analysis.stats.syllable_count;
+  }
+  if (prefs.debug) debug();
+}
+
+function seek(index) {
+  karaoke.update(index);
+  scroll.onScript = false;
+  scroll.seek(activeY());
+  voice.control('seek_token', {index});
+  debug();
+}
+
+function updateTimer(ms) {
+  const seconds = Math.floor(Math.max(0, ms) / 1000);
+  if (seconds === elapsedSeconds) return;
+  elapsedSeconds = seconds;
+  $('elapsed').textContent = timeLabel(seconds);
+}
+
+function resetTimer() {
+  playedMs = 0;
+  startedAt = performance.now();
+  updateTimer(0);
+}
+
+function reset() {
+  resetTimer();
+  karaoke.update(-1);
+  scroll.onScript = false;
+  scroll.seek(activeY());
+  voice.control('reset');
+  debug();
+}
+
+function showPlay() {
+  const busy = playing || starting;
+  $('play').replaceChildren(icon(busy ? 'pause' : 'play'));
+  $('play').title = busy ? 'Pause (Space)' : 'Play (Space)';
+  $('play').setAttribute('aria-label', $('play').title);
+  scroll.playing = playing;
+  updateMicStatus();
+  debug();
+  wake();
+}
+
+function pause() {
+  if (playing) {
+    playedMs += performance.now() - startedAt;
+    updateTimer(playedMs);
+  }
+  generation++;
+  starting = playing = scroll.onScript = false;
+  $('countdown').hidden = true;
+  voice.release();
+  voice.control('pause');
+  showPlay();
+}
+
+async function play() {
+  if (playing || starting) return pause();
+  if (!presenting) return;
+  const id = ++generation;
+  starting = true;
+  showPlay();
+  try {
+    if (prefs.mode === 'voice') {
+      await voice.listen($('device').value, () => playing && presenting && prefs.mode === 'voice');
+      if (id !== generation) return;
+      microphones().catch(() => {});
+    }
+    for (let n = +prefs.delay; n > 0; n--) {
+      $('countdown').hidden = false;
+      $('countdown').textContent = n;
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      if (id !== generation) return;
+    }
+    $('countdown').hidden = true;
+    starting = false;
+    startedAt = performance.now();
+    playing = true;
+    showPlay();
+  } catch (error) {
+    if (id !== generation) return;
+    pause();
+    notify('Voice Follow unavailable. ' + error.message + ' Try Manual with V.');
+  }
+}
+
+function toggleMode() {
+  const resume = playing || starting;
+  pause();
+  change('mode', prefs.mode === 'manual' ? 'voice' : 'manual');
+  releaseJog();
+  seek(karaoke.cursor);
+  if (resume) play();
+}
+
+function frame(now) {
+  if (playing) updateTimer(playedMs + now - startedAt);
+  // Capture diagnostics must keep updating even if the server stops responding.
+  if (prefs.debug && playing && prefs.mode === 'voice' && now - lastMicUpdate >= 200) {
+    updateMicStatus();
+    lastMicUpdate = now;
+  }
+  if (scroll.onScript && now - lastUpdate > 450) {
+    scroll.onScript = false;
+    debug();
+  }
+  if (prefs.mode !== 'manual' || scroll.seeking) return;
+  if (playing || scroll.jog || Math.abs(scroll.velocity) > .5 || Math.abs(scroll.nudgeSpeed) > .5) {
+    const line = karaoke.firstOnLine(scroll.virtualScrollY + eyeY - prefs.size * prefs.line / 2);
+    if (line - 1 !== karaoke.cursor && line !== karaoke.active) {
+      karaoke.update(line - 1);
+      if (prefs.debug) debug();
+    }
+    if (playing && !scroll.jog && scroll.virtualScrollY >= scroll.max) pause();
+  }
+}
+
+function wake() {
+  $('hud').classList.remove('quiet');
+  clearTimeout(quietTimer);
+  if (playing) quietTimer = setTimeout(() => $('hud').classList.add('quiet'), 3200);
+}
+
+function openPrompter() {
+  if (!analysis?.stats.word_count) return;
+  micTest.stop();
+  document.body.removeAttribute('data-drawer');
+  $('studio').hidden = true;
+  $('prompter').hidden = false;
+  presenting = true;
+  resetTimer();
+  lastAlignment = null;
+  $('rtt').textContent = '— ms';
+  karaoke.render(analysis.tokens);
+  voice.connect(scriptText);
+  scroll.start(frame);
+  showPlay();
+  root.requestFullscreen?.().catch(() => {});
+}
+
+function exit() {
+  if (!presenting) return;
+  pause();
+  presenting = false;
+  releaseJog();
+  voice.close();
+  scroll.stop();
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  $('studio').hidden = false;
+  $('prompter').hidden = true;
+  $('toast').hidden = true;
+  lastAlignment = null;
+  $('partial').textContent = '';
+  updateRate();
+}
+
+let windowed = false;
+function fullscreen() {
+  if (document.fullscreenElement) {
+    windowed = true;
+    document.exitFullscreen();
+  } else root.requestFullscreen?.().catch(() => notify('Fullscreen is unavailable.'));
+}
+document.addEventListener('fullscreenchange', () => {
+  if (!document.fullscreenElement && !windowed) exit();
+  windowed = false;
+  karaoke.measure();
+});
+
+function releaseJog() {
+  scroll.jog = 0;
+  $('jog').value = 0;
+}
+
+document.querySelectorAll('[data-setting]').forEach(input => {
+  input.oninput = () => change(input.id, input.type === 'checkbox' ? input.checked : input.value);
+  if (input.type === 'range') {
+    const field = $(input.id + '-value');
+    field.onchange = () => change(input.id, field.value || prefs[input.id]);
+    field.onkeydown = event => { if (event.key === 'Enter') field.blur(); };
+  }
+});
+document.querySelectorAll('[data-theme]').forEach(button =>
+  button.onclick = () => change('theme', +button.dataset.theme));
+document.querySelectorAll('[data-size]').forEach(button =>
+  button.onclick = () => change('size', +button.dataset.size));
+for (const id of ['voice','manual']) $(id).onclick = () => change('mode', id);
+for (const id of ['left','center']) $(id).onclick = () => change('align', id);
+for (const name of ['library','settings']) {
+  $('open-' + name).onclick = () => document.body.dataset.drawer = name;
+  $('close-' + name).onclick = () => document.body.removeAttribute('data-drawer');
+}
+$('shade').onclick = () => document.body.removeAttribute('data-drawer');
+$('shortcuts').onclick = () => $('help').showModal();
+$('dismiss').onclick = () => $('help').close();
+$('defaults').onclick = () => {
+  micTest.stop();
+  Object.assign(prefs, defaults);
+  settings();
+  notify('Default settings restored');
+};
+$('start').onclick = openPrompter;
+$('exit').onclick = exit;
+$('play').onclick = play;
+$('reset').onclick = reset;
+$('mode').onclick = toggleMode;
+$('full').onclick = fullscreen;
+$('flipH').onclick = $('mirror').onclick = () => change('flipH', !prefs.flipH);
+$('flipV').onclick = $('mirrorV').onclick = () => change('flipV', !prefs.flipV);
+$('diagnostics').onclick = () => { change('debug', !prefs.debug); updateMicStatus(); debug(); };
+$('faster').onclick = () => change('speed', prefs.speed + 5);
+$('slower').onclick = () => change('speed', prefs.speed - 5);
+$('larger').onclick = () => change('size', prefs.size + 1);
+$('smaller').onclick = () => change('size', prefs.size - 1);
+$('jog').oninput = event => {
+  scroll.seeking = false;
+  scroll.jog = +event.target.value;
+};
+for (const name of ['pointerup','pointercancel','lostpointercapture','keyup','blur']) {
+  $('jog').addEventListener(name, releaseJog);
+}
+window.addEventListener('blur', releaseJog);
+$('prompter').addEventListener('pointermove', wake);
+$('prompter').addEventListener('pointerdown', wake);
+$('prompter').addEventListener('wheel', event => {
+  event.preventDefault();
+  const amount = event.deltaY * (event.deltaMode ? 24 : 1);
+  scroll.nudge(Math.max(-300, Math.min(300, amount)));
+}, {passive:false});
+
+const shortcuts = {
+  ' ':'play', v:'mode', arrowup:'faster', arrowdown:'slower', '[':'smaller', ']':'larger',
+  m:'mirror', r:'reset', d:'diagnostics', f:'full', escape:'exit'
+};
+window.addEventListener('keydown', event => {
+  const key = event.key.toLowerCase();
+  if (!presenting && key === 's' && (event.ctrlKey || event.metaKey)) {
+    event.preventDefault();
+    $('save').click();
+    return;
+  }
+  if (key === 'escape') {
+    micTest.stop();
+    document.body.removeAttribute('data-drawer');
+  }
+  if (!presenting || event.altKey || event.metaKey || event.ctrlKey ||
+      event.target.matches('textarea,select,input:not([type=range]),[contenteditable]')) return;
+  if (key === 'arrowleft' || key === 'arrowright') {
+    event.preventDefault();
+    scroll.nudge(prefs.size * prefs.line * (key === 'arrowleft' ? -1 : 1));
+  } else if (Object.hasOwn(shortcuts, key)) {
+    event.preventDefault();
+    if (!event.repeat || ['arrowup','arrowdown','[',']'].includes(key)) $(shortcuts[key]).click();
+  }
+});
+window.addEventListener('resize', () => presenting ? karaoke.measure() : updateRate());
+window.addEventListener('pagehide', exit);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && presenting && (playing || starting)) pause();
+});
+navigator.mediaDevices?.addEventListener('devicechange', () => microphones().catch(() => {}));
+
+settings();
+microphones().catch(() => {});
+scriptLibrary(edited, notify).catch(error => notify(error.message));
+api('health').then(health => {
+  $('health').textContent = health.model_loaded ? 'Offline ready' : 'Manual only';
+  $('health').classList.toggle('ok', health.model_loaded);
+}).catch(() => $('health').textContent = 'Disconnected');

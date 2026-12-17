@@ -1,0 +1,107 @@
+// Optional developer checks. The installed app itself needs no Node runtime.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { SpeechClient } from '../frontend/js/speech_client.js';
+
+test('studio meter uses signed PCM16 RMS and the same 0.004 VAD threshold as Voice Follow', async () => {
+  const { pcmLevel } = await import('../frontend/js/mic_test.js');
+  const frame = new Int16Array(512);
+  assert.deepEqual(pcmLevel(frame.buffer), {rms:0, speech:false});
+  frame.fill(131);
+  assert.equal(pcmLevel(frame.buffer).speech, false);
+  frame.fill(-132);
+  assert.equal(pcmLevel(frame.buffer).speech, true);
+  frame.fill(0);
+  frame.fill(-32768, 0, 128);
+  assert.deepEqual(pcmLevel(frame.buffer), {rms:.5, speech:true});
+});
+
+test('extra acknowledgements and control errors cannot block later updates', t => {
+  const { WebSocket: originalSocket, window: originalWindow } = globalThis;
+  globalThis.window = {location:{protocol:'http:', host:'localhost'}};
+  globalThis.WebSocket = class {
+    static OPEN = 1;
+    readyState = 1;
+    send() {}
+    close() {}
+  };
+  const cursors = [], errors = [];
+  const client = new SpeechClient(msg => cursors.push(msg.cursor_index), () => {}, e => errors.push(e));
+  t.after(() => {
+    client.close();
+    globalThis.WebSocket = originalSocket;
+    globalThis.window = originalWindow;
+  });
+  client.connect('Xin chào');
+  const receive = msg => client.ws.onmessage({data:JSON.stringify(msg)});
+  const align = (cursor_index, ack) => receive({type:'alignment', cursor_index, ack});
+  client.control('seek_token', {index:0});
+  align(-1);
+  assert.deepEqual(cursors, []);
+  align(0, 'seek_token');
+  align(0, 'seek_token');
+  align(1);
+  assert.equal(cursors.at(-1), 1);
+  client.control('reset');
+  client.control('seek_token', {index:0});
+  receive({type:'error', message:'Rejected control'});
+  align(2);
+  assert.deepEqual(errors, ['Rejected control']);
+  assert.equal(cursors.at(-1), 2);
+});
+
+test('worklet downsampling preserves timing, signed amplitude and frame size', async () => {
+  let Processor;
+  globalThis.AudioWorkletProcessor = class { port = {}; };
+  globalThis.registerProcessor = (_, Class) => { Processor = Class; };
+  await import('../frontend/js/pcm-processor.js');
+  for (const rate of [44100, 48000, 96000]) {
+    globalThis.sampleRate = rate;
+    const processor = new Processor();
+    const frames = [];
+    processor.port.postMessage = data => frames.push(data);
+    const output = new Float32Array(128);
+    for (let i = 0; i < rate; i += 128) {
+      processor.process([[new Float32Array(Math.min(128, rate - i)).fill(-.5)]], [[output]]);
+      assert.ok(output.every(sample => sample === 0));
+    }
+    assert.equal(frames.length, 31);
+    for (const frame of frames) {
+      assert.equal(frame.byteLength, 1024);
+      assert.ok(new Int16Array(frame).every(s => Math.abs(s + 16384) <= 1));
+    }
+  }
+});
+
+test('manual cruise is frame-rate independent and stops smoothly', async () => {
+  const { ScrollController } = await import('../frontend/js/scroll_controller.js');
+  for (const fps of [60, 120]) {
+    const sc = new ScrollController({style:{}});
+    Object.assign(sc, {playing:true, mode:'manual', speed:100, damping:200, max:3000});
+    for (let i = 0; i < fps * 2; i++) sc.step(1/fps);
+    assert.ok(sc.virtualScrollY > 175 && sc.virtualScrollY < 185);
+    sc.playing = false;
+    for (let i = 0; i < fps * 2; i++) sc.step(1/fps);
+    assert.ok(Math.abs(sc.virtualScrollY - 200) < 1);
+    sc.jog = -3;
+    sc.step(10);
+    assert.ok(sc.virtualScrollY < 200 && sc.virtualScrollY > 185);
+  }
+});
+
+test('voice spring follows, brakes on ad-libs and seeks while paused', async () => {
+  const { ScrollController } = await import('../frontend/js/scroll_controller.js');
+  const sc = new ScrollController({style:{}});
+  Object.assign(sc, {playing:true, mode:'voice', max:2000, target:400, onScript:true});
+  for (let i = 0; i < 12; i++) sc.step(1/60);
+  const before = sc.virtualScrollY;
+  assert.ok(before > 100 && before < 400);
+  sc.onScript = false;
+  sc.target = 900;
+  for (let i = 0; i < 30; i++) sc.step(1/60);
+  assert.ok(sc.virtualScrollY < 500 && Math.abs(sc.velocity) < 2);
+  sc.playing = false;
+  sc.seek(800);
+  for (let i = 0; i < 90; i++) sc.step(1/60);
+  assert.ok(Math.abs(sc.virtualScrollY - 800) < 1);
+});

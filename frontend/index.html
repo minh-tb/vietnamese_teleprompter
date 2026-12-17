@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#101114">
+  <link rel="icon" href="data:,">
+  <title>Cue Studio · Vietnamese Teleprompter</title>
+  <link rel="stylesheet" href="/css/styles.css">
+  <script type="module" src="/js/app.js"></script>
+</head>
+<body>
+  <svg class="symbols" aria-hidden="true">
+    <symbol id="i-wave" viewBox="0 0 24 24"><path d="M3 9v6m4-9v12m5-15v18m5-14v10m4-8v6"/></symbol>
+    <symbol id="i-keys" viewBox="0 0 24 24"><path d="M4 5h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2ZM6 9h.2m3.8 0h.2m3.8 0h.2m3.8 0h.2M6 12.5h.2m3.8 0h.2m3.8 0h.2m3.8 0h.2M9 16h6"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M6 4Q6 2 8 3L21 11Q22 12 21 13L8 21Q6 22 6 20Z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M6 4h4v16H6zM14 4h4v16h-4z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-library" viewBox="0 0 24 24"><path d="M4 4v16M9 4v16M14 4l5 16"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><path d="M17 10.5a6.5 6.5 0 1 0-13 0 6.5 6.5 0 0 0 13 0ZM15.5 15.5l5 5"/></symbol>
+    <symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 2H6q-2 0-2 2v16q0 2 2 2h12q2 0 2-2V8ZM14 2v6h6M8 12h8M8 16h6"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M4 15v4q0 2 2 2h12q2 0 2-2v-4M12 15V3m-5 5 5-5 5 5"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M4 15v4q0 2 2 2h12q2 0 2-2v-4M12 3v12m-5-5 5 5 5-5"/></symbol>
+    <symbol id="i-save" viewBox="0 0 24 24"><path d="M4 3h13l4 4v12q0 2-2 2H5q-2 0-2-2V5q0-2 1-2ZM7 3v6h9V3M7 21v-7h10v7"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 14q0 1 1 1h10q1 0 1-1l1-14M10 10v7m4-7v7"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v5l3 2"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M1.5 12Q12-4 22.5 12 12 28 1.5 12ZM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0"/></symbol>
+    <symbol id="i-flip" viewBox="0 0 24 24"><path d="M12 2v3m0 3v3m0 3v3m0 3v2M8 5v14H2ZM16 5v14h6Z"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M3 7h10m5 0h3M3 17h3m5 0h10M18 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0ZM11 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0Z"/></symbol>
+    <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><path d="M9 6a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0ZM5 11a7 7 0 0 0 14 0M12 18v4M9 22h6"/></symbol>
+    <symbol id="i-manual" viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h14M9 3l3-2 3 2m-6 18 3 2 3-2"/></symbol>
+    <symbol id="i-left" viewBox="0 0 24 24"><path d="M3 5h18M3 10h12M3 15h18M3 20h10"/></symbol>
+    <symbol id="i-center" viewBox="0 0 24 24"><path d="M3 5h18M6 10h12M3 15h18M7 20h10"/></symbol>
+    <symbol id="i-full" viewBox="0 0 24 24"><path d="M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/></symbol>
+    <symbol id="i-drive" viewBox="0 0 24 24"><path d="M2 14l3-9h14l3 9v5H2Zm0 0h20m-4 2.5h.1m-3 0h.1"/></symbol>
+    <symbol id="i-bug" viewBox="0 0 24 24"><path d="M6 10h12v5a6 6 0 1 1-12 0ZM8 10a4 4 0 0 1 8 0M8 3l2 3m6-3-2 3M6 12 3 9m15 3 3-3M6 15H2m16 0h4M7 19l-4 2m14-2 4 2M12 15v6"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+    <symbol id="i-type" viewBox="0 0 24 24"><path d="M4 6V4h16v2M12 4v16M8 20h8"/></symbol>
+    <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c3 0 1-4 4-4 8 0 7-14-4-14ZM7 11h.1m3-4h.1m4 0h.1m3 4h.1"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l5 5L20 6"/></symbol>
+  </svg>
+  <div id="studio">
+    <header>
+      <div class="brand"><span><svg class="ico " aria-hidden="true"><use href="#i-wave"/></svg></span>Cue Studio</div>
+      <div id="health">Connecting…</div>
+      <div class="grow"></div>
+      <button id="shortcuts" class="flat" title="Keyboard shortcuts"><svg class="ico " aria-hidden="true"><use href="#i-keys"/></svg><span>Shortcuts</span></button>
+      <button id="start" class="primary" disabled><svg class="ico " aria-hidden="true"><use href="#i-play"/></svg>Start<span> Teleprompter</span></button>
+    </header>
+    <div id="shade"></div>
+    <aside id="library">
+      <div class="heading"><svg class="ico " aria-hidden="true"><use href="#i-library"/></svg><h2>Scripts</h2><span id="count">0</span>
+        <div class="grow"></div><button type="button" id="close-library" class="square drawer-close flat" title="Close library" aria-label="Close library"><svg class="ico " aria-hidden="true"><use href="#i-close"/></svg></button>
+      </div>
+      <button id="new"><svg class="ico " aria-hidden="true"><use href="#i-plus"/></svg>New script</button>
+      <label class="search"><svg class="ico " aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="search" placeholder="Search scripts" aria-label="Search scripts"></label>
+      <nav id="scripts" aria-label="Saved scripts"></nav>
+      <template id="entry"><button class="entry"><svg class="ico " aria-hidden="true"><use href="#i-doc"/></svg><span><strong></strong><small></small></span></button></template>
+      <div class="files">
+        <input type="file" hidden accept=".txt,.md,text/plain,text/markdown" id="file">
+        <button id="import" class="flat" title="Import .txt or .md"><svg class="ico " aria-hidden="true"><use href="#i-upload"/></svg>Import</button>
+        <button id="export" class="flat" title="Export .txt"><svg class="ico " aria-hidden="true"><use href="#i-download"/></svg>Export</button>
+      </div>
+      <div class="local"><svg class="ico " aria-hidden="true"><use href="#i-drive"/></svg>Stored on this device</div>
+    </aside>
+
+    <main>
+      <div class="mobile-tools">
+        <button id="open-library"><svg class="ico " aria-hidden="true"><use href="#i-library"/></svg>Scripts</button>
+        <button id="open-settings"><svg class="ico " aria-hidden="true"><use href="#i-settings"/></svg>Settings</button>
+      </div>
+      <section class="editor">
+        <div class="title-row">
+          <input id="title" type="text" placeholder="Untitled script" aria-label="Script title" lang="vi">
+          <button id="save" title="Save script (Ctrl+S)" disabled><svg class="ico " aria-hidden="true"><use href="#i-save"/></svg>Save</button>
+          <button type="button" id="delete" class="square flat" title="Delete script" aria-label="Delete script"><svg class="ico " aria-hidden="true"><use href="#i-trash"/></svg></button>
+        </div>
+        <textarea lang="vi" id="text" placeholder="Write or paste your Vietnamese script here…" spellcheck="false" aria-label="Script text"></textarea>
+        <div class="stats">
+          <span id="words"></span><i></i><span id="syllables"></span><i></i>
+          <span title="Reading time at 150 words per minute"><svg class="ico " aria-hidden="true"><use href="#i-clock"/></svg><span id="duration"></span></span>
+          <div class="grow"></div><span id="state"></span>
+        </div>
+      </section>
+      <section class="preview">
+        <div class="heading"><svg class="ico " aria-hidden="true"><use href="#i-eye"/></svg><h2>Live preview</h2><div class="grow"></div>
+          <button id="flipH" aria-pressed="false" title="Mirror horizontally"><svg class="ico " aria-hidden="true"><use href="#i-flip"/></svg>Flip H</button>
+          <button id="flipV" aria-pressed="false" title="Mirror vertically"><svg class="ico vertical" aria-hidden="true"><use href="#i-flip"/></svg>Flip V</button>
+        </div>
+        <div id="sample" class="surface"><div class="markers"></div><div id="excerpt" class="copy" lang="vi"></div></div>
+      </section>
+    </main>
+
+    <aside id="settings">
+      <div class="heading"><svg class="ico " aria-hidden="true"><use href="#i-settings"/></svg><h2>Prompter settings</h2><div class="grow"></div>
+        <button type="button" id="defaults" class="square flat" title="Restore default settings" aria-label="Restore default settings"><svg class="ico " aria-hidden="true"><use href="#i-reset"/></svg></button><button type="button" id="close-settings" class="square drawer-close flat" title="Close settings" aria-label="Close settings"><svg class="ico " aria-hidden="true"><use href="#i-close"/></svg></button>
+      </div>
+      <div class="options">
+        <section>
+          <div class="switch modes" aria-label="Playback mode">
+            <button id="voice" title="Vietnamese Reverse Karaoke"><svg class="ico " aria-hidden="true"><use href="#i-mic"/></svg>Voice Follow</button>
+            <button id="manual" title="Manual Smooth-Cruise"><svg class="ico " aria-hidden="true"><use href="#i-manual"/></svg>Manual</button>
+          </div>
+          <div id="speed-row" hidden>
+          <div class="control">
+            <label for="speed">Manual speed</label>
+            <div class="value"><input aria-label="Manual speed value" id="speed-value" type="number" min="5" max="650" step="1">px/s</div>
+            <input type="range" id="speed" data-setting min="5" max="650" step="1">
+          </div>
+          <div class="rate"><span id="rate"></span><span id="multiplier"></span></div>
+          </div>
+          <div id="mic-row">
+            <label for="device">Microphone</label>
+            <select id="device" data-setting><option value="">Default microphone</option></select>
+            <button type="button" id="test-mic" aria-controls="test-results" aria-expanded="false">
+              <svg class="ico" aria-hidden="true"><use href="#i-wave"/></svg><span>Test Microphone</span>
+            </button>
+            <div id="test-error" role="alert" hidden></div>
+            <div id="test-results" role="group" aria-label="Microphone test" hidden>
+              <strong id="test-label"></strong>
+              <div class="row"><span>RMS <b id="test-rms">—</b></span><span>VAD <b id="test-vad">Waiting</b></span></div>
+              <meter id="test-level" aria-label="Microphone input level" min="0" max=".08" value="0"></meter>
+              <div class="row">AudioContext <b id="test-state">—</b></div>
+              <div class="row">PCM frames <b id="test-frames">0</b></div>
+              <p id="test-hint"></p>
+            </div>
+          </div>
+        </section>
+        <section>
+          <h3>Typography</h3>
+          <div class="font-row">
+            <select id="family" data-setting aria-label="Font family"><option value="sans">Sans Serif</option><option value="serif">Serif</option><option value="mono">Monospace</option></select>
+            <div class="switch"><button type="button" id="left" class="square " title="Align left" aria-label="Align left"><svg class="ico " aria-hidden="true"><use href="#i-left"/></svg></button><button type="button" id="center" class="square " title="Align center" aria-label="Align center"><svg class="ico " aria-hidden="true"><use href="#i-center"/></svg></button></div>
+          </div>
+          <div class="control">
+            <label for="size">Font size</label>
+            <div class="value"><input aria-label="Font size value" id="size-value" type="number" min="18" max="180" step="1">px</div>
+            <input type="range" id="size" data-setting min="18" max="180" step="1"><div class="presets"><button data-size="32">32</button><button data-size="48">48</button><button data-size="64">64</button><button data-size="80">80</button><button data-size="96">96</button></div>
+          </div>
+          <div class="control">
+            <label for="line">Line height</label>
+            <div class="value"><input aria-label="Line height value" id="line-value" type="number" min="1.1" max="2.4" step="0.05"></div>
+            <input type="range" id="line" data-setting min="1.1" max="2.4" step="0.05">
+          </div>
+          <div class="control">
+            <label for="spacing">Letter spacing</label>
+            <div class="value"><input aria-label="Letter spacing value" id="spacing-value" type="number" min="-2" max="12" step="0.5">px</div>
+            <input type="range" id="spacing" data-setting min="-2" max="12" step="0.5">
+          </div>
+          <div class="control">
+            <label for="width">Column width</label>
+            <div class="value"><input aria-label="Column width value" id="width-value" type="number" min="25" max="100" step="1">%</div>
+            <input type="range" id="width" data-setting min="25" max="100" step="1">
+          </div>
+        </section>
+        <section>
+          <h3>Appearance</h3>
+          <div class="swatches"><button data-theme="0" title="White / Black" aria-label="White / Black">Aa</button><button data-theme="1" title="Broadcast Yellow / Black" aria-label="Broadcast Yellow / Black">Aa</button><button data-theme="2" title="Amber / Black" aria-label="Amber / Black">Aa</button><button data-theme="3" title="Green / Black" aria-label="Green / Black">Aa</button><button data-theme="4" title="Paper Light" aria-label="Paper Light">Aa</button><button data-theme="5" title="Custom" aria-label="Custom"><svg class="ico " aria-hidden="true"><use href="#i-palette"/></svg></button></div>
+          <div id="custom" hidden>
+            <label>Text<input type="color" data-setting id="foreground"></label>
+            <label>Background<input type="color" data-setting id="background"></label>
+          </div>
+          <div class="control">
+            <label for="dim">Spoken opacity</label>
+            <div class="value"><input aria-label="Spoken opacity value" id="dim-value" type="number" min="10" max="60" step="1">%</div>
+            <input type="range" id="dim" data-setting min="10" max="60" step="1">
+          </div>
+        </section>
+        <section>
+          <h3>Playback</h3>
+          <div class="control">
+            <label for="damping">Inertia damping</label>
+            <div class="value"><input aria-label="Inertia damping value" id="damping-value" type="number" min="100" max="500" step="10">ms</div>
+            <input type="range" id="damping" data-setting min="100" max="500" step="10">
+          </div>
+          <div class="control">
+            <label for="eye">Eye-line position</label>
+            <div class="value"><input aria-label="Eye-line position value" id="eye-value" type="number" min="15" max="70" step="1">%</div>
+            <input type="range" id="eye" data-setting min="15" max="70" step="1">
+          </div>
+          <label class="row">Eye-line style<select id="marker" data-setting><option>Pointers</option><option>Band</option><option>Hidden</option></select></label>
+          <label class="row">Countdown<select id="delay" data-setting><option value="0">Off</option><option value="3">3 seconds</option><option value="5">5 seconds</option><option value="10">10 seconds</option></select></label>
+          <label class="row">Debug HUD<input id="debug" type="checkbox" data-setting></label>
+        </section>
+      </div>
+    </aside>
+  </div>
+
+  <section id="prompter" class="surface" hidden aria-label="Teleprompter">
+    <div id="stage"><div id="track" class="copy" lang="vi"></div></div>
+    <div class="markers"></div>
+    <div id="countdown" hidden></div>
+    <aside id="debug-card" hidden>
+      <div class="row"><b id="badge">Paused</b><span id="rtt">— ms</span></div>
+      <div id="segment"></div><div id="partial" lang="vi"></div>
+      <div id="cursor"></div><div id="confidence"></div>
+      <div id="mic-status" hidden></div>
+      <div class="row"><span id="vad">Mic off (press Space)</span><meter id="rms" aria-label="Microphone RMS" min="0" max=".12" value="0" hidden></meter></div>
+    </aside>
+    <div id="hud">
+      <button type="button" id="exit" class="square flat" title="Back to studio (Esc)" aria-label="Back to studio (Esc)"><svg class="ico " aria-hidden="true"><use href="#i-back"/></svg></button>
+      <button type="button" id="reset" class="square flat" title="Reset to top (R)" aria-label="Reset to top (R)"><svg class="ico " aria-hidden="true"><use href="#i-reset"/></svg></button>
+      <button type="button" id="play" class="square primary" title="Play (Space)" aria-label="Play (Space)"><svg class="ico " aria-hidden="true"><use href="#i-play"/></svg></button>
+      <span id="elapsed" role="timer" aria-label="Elapsed playback time" title="Elapsed playback time">0:00</span>
+      <button id="mode" class="flat" title="Change mode (V)"></button>
+      <div class="jog" id="paddle">
+        <div><span>−3×</span><b>Jog</b><span>+3×</span></div>
+        <input id="jog" aria-label="Jog shuttle" type="range" min="-3" max="3" step=".1" value="0">
+      </div>
+      <div class="hud-step" id="velocity"><button type="button" id="slower" class="square flat" title="Slower (Down)" aria-label="Slower (Down)"><svg class="ico " aria-hidden="true"><use href="#i-minus"/></svg></button><span id="pxs"></span><button type="button" id="faster" class="square flat" title="Faster (Up)" aria-label="Faster (Up)"><svg class="ico " aria-hidden="true"><use href="#i-plus"/></svg></button></div>
+      <div class="hud-step"><button type="button" id="smaller" class="square flat" title="Smaller font ([)" aria-label="Smaller font ([)"><svg class="ico " aria-hidden="true"><use href="#i-minus"/></svg></button><span id="px"></span><button type="button" id="larger" class="square flat" title="Larger font (])" aria-label="Larger font (])"><svg class="ico " aria-hidden="true"><use href="#i-plus"/></svg></button></div>
+      <button type="button" id="mirror" class="square flat" title="Flip horizontally (M)" aria-label="Flip horizontally (M)"><svg class="ico " aria-hidden="true"><use href="#i-flip"/></svg></button>
+      <button type="button" id="mirrorV" class="square flat vertical-icon" title="Flip vertically" aria-label="Flip vertically"><svg class="ico " aria-hidden="true"><use href="#i-flip"/></svg></button>
+      <button type="button" id="diagnostics" class="square flat" title="Debug HUD (D)" aria-label="Debug HUD (D)"><svg class="ico " aria-hidden="true"><use href="#i-bug"/></svg></button>
+      <button type="button" id="full" class="square flat" title="Fullscreen (F)" aria-label="Fullscreen (F)"><svg class="ico " aria-hidden="true"><use href="#i-full"/></svg></button>
+    </div>
+  </section>
+  <dialog id="help">
+    <div class="heading"><h2>Prompter shortcuts</h2><div class="grow"></div><button type="button" id="dismiss" class="square flat" title="Close" aria-label="Close"><svg class="ico " aria-hidden="true"><use href="#i-close"/></svg></button></div>
+    <div class="row"><span>Play or pause</span><kbd>Space</kbd></div>
+    <div class="row"><span>Voice Follow / Manual</span><kbd>V</kbd></div>
+    <div class="row"><span>Adjust speed</span><kbd>↑ ↓</kbd></div>
+    <div class="row"><span>Adjust font size</span><kbd>[ ]</kbd></div>
+    <div class="row"><span>Flip horizontally</span><kbd>M</kbd></div>
+    <div class="row"><span>Reset to top</span><kbd>R</kbd></div>
+    <div class="row"><span>Debug HUD</span><kbd>D</kbd></div>
+    <div class="row"><span>Fullscreen</span><kbd>F</kbd></div>
+    <div class="row"><span>Return to studio</span><kbd>Esc</kbd></div>
+    <p>Click a word to read from there. Use Test Microphone in Studio to check your input before playback. The test audio stays in this tab.</p>
+  </dialog>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>
