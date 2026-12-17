@@ -27,9 +27,10 @@ export class ScrollController {
     const tracking = this.playing && this.mode === 'voice' && this.onScript;
     let y = this.virtualScrollY;
     if (this.seeking || (tracking && !this.jog)) {
-      // Exact critically damped spring step. Lead by a fraction of one line.
-      const omega = 4.6 / (this.damping / 1000);
-      const target = this.target + (this.seeking ? 0 : this.feed * .12);
+      // Exact critically damped spring step. Compensate ASR lookahead lag when voice tracking.
+      const effectiveDamping = this.seeking ? this.damping : Math.min(this.damping, 130);
+      const omega = 4.6 / (effectiveDamping / 1000);
+      const target = this.target + (this.seeking ? 0 : this.feed * .24);
       const distance = y - target;
       const b = this.velocity + omega * distance;
       const decay = Math.exp(-omega * dt);

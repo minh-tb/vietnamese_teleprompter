@@ -3,7 +3,7 @@
 class MonoPCM extends AudioWorkletProcessor {
   constructor() {
     super();
-    this.frame = new Int16Array(512);
+    this.frame = new Int16Array(256);
     this.index = this.phase = this.sum = 0;
   }
 
@@ -21,10 +21,10 @@ class MonoPCM extends AudioWorkletProcessor {
           const pcm = Math.round(this.sum / sampleRate * 32768);
           this.frame[this.index++] = Math.max(-32768, Math.min(32767, pcm));
           this.sum = this.phase = 0;
-          if (this.index === 512) {
+          if (this.index === 256) {
             const buffer = this.frame.buffer;
             this.port.postMessage(buffer, [buffer]);
-            this.frame = new Int16Array(512);
+            this.frame = new Int16Array(256);
             this.index = 0;
           }
         }

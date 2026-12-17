@@ -65,9 +65,9 @@ test('worklet downsampling preserves timing, signed amplitude and frame size', a
       processor.process([[new Float32Array(Math.min(128, rate - i)).fill(-.5)]], [[output]]);
       assert.ok(output.every(sample => sample === 0));
     }
-    assert.equal(frames.length, 31);
+    assert.equal(frames.length, 62);
     for (const frame of frames) {
-      assert.equal(frame.byteLength, 1024);
+      assert.equal(frame.byteLength, 512);
       assert.ok(new Int16Array(frame).every(s => Math.abs(s + 16384) <= 1));
     }
   }
@@ -92,10 +92,10 @@ test('manual cruise is frame-rate independent and stops smoothly', async () => {
 test('voice spring follows, brakes on ad-libs and seeks while paused', async () => {
   const { ScrollController } = await import('../frontend/js/scroll_controller.js');
   const sc = new ScrollController({style:{}});
-  Object.assign(sc, {playing:true, mode:'voice', max:2000, target:400, onScript:true});
-  for (let i = 0; i < 12; i++) sc.step(1/60);
+  Object.assign(sc, {playing:true, mode:'voice', damping:220, max:2000, target:400, onScript:true});
+  for (let i = 0; i < 10; i++) sc.step(1/60);
   const before = sc.virtualScrollY;
-  assert.ok(before > 100 && before < 400);
+  assert.ok(before > 200 && before < 400);
   sc.onScript = false;
   sc.target = 900;
   for (let i = 0; i < 30; i++) sc.step(1/60);

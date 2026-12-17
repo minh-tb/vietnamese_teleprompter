@@ -28,6 +28,7 @@ let presenting = false, playing = false, starting = false, generation = 0;
 let playedMs = 0, startedAt = 0, elapsedSeconds = 0;
 let lastAlignment, lastUpdate, eyeY, requestNumber = 0;
 let lastMicUpdate = 0;
+let confirmedCursor = -1, predictedCursor = -1, lastConfirmAt = 0;
 const scroll = new ScrollController($('track'));
 const karaoke = new KaraokeRenderer($('track'), seek, layout);
 const voice = new SpeechClient(alignment, ms => $('rtt').textContent = ms.toFixed(1) + ' ms', error => {
@@ -244,12 +245,27 @@ function debug() {
   }
 }
 
+function nextWordIndex(from) {
+  const tokens = karaoke.tokens || [];
+  let i = from + 1;
+  while (i < tokens.length && tokens[i].is_punctuation) i++;
+  return i < tokens.length ? i : null;
+}
+
 function alignment(msg) {
   if (!presenting) return;
   lastAlignment = msg;
   lastUpdate = performance.now();
   if (prefs.mode === 'voice' && playing && !msg.ack) {
-    karaoke.update(msg.cursor_index);
+    if (msg.cursor_index !== confirmedCursor) {
+      confirmedCursor = msg.cursor_index;
+      predictedCursor = confirmedCursor;
+      lastConfirmAt = lastUpdate;
+    }
+    if (!msg.on_script || !msg.vad_speech) {
+      predictedCursor = confirmedCursor;
+    }
+    karaoke.update(predictedCursor);
     scroll.target = activeY();
     scroll.onScript = msg.on_script;
     const line = prefs.size * prefs.line;
@@ -260,6 +276,8 @@ function alignment(msg) {
 }
 
 function seek(index) {
+  confirmedCursor = predictedCursor = index;
+  lastConfirmAt = performance.now();
   karaoke.update(index);
   scroll.onScript = false;
   scroll.seek(activeY());
@@ -282,6 +300,8 @@ function resetTimer() {
 
 function reset() {
   resetTimer();
+  confirmedCursor = predictedCursor = -1;
+  lastConfirmAt = performance.now();
   karaoke.update(-1);
   scroll.onScript = false;
   scroll.seek(activeY());
@@ -307,6 +327,10 @@ function pause() {
   }
   generation++;
   starting = playing = scroll.onScript = false;
+  if (predictedCursor !== confirmedCursor) {
+    predictedCursor = confirmedCursor;
+    karaoke.update(confirmedCursor);
+  }
   $('countdown').hidden = true;
   voice.release();
   voice.control('pause');
@@ -363,6 +387,27 @@ function frame(now) {
     scroll.onScript = false;
     debug();
   }
+  if (prefs.mode === 'voice') {
+    if (!playing || !scroll.onScript || !lastAlignment?.vad_speech) {
+      if (predictedCursor !== confirmedCursor) {
+        predictedCursor = confirmedCursor;
+        karaoke.update(confirmedCursor);
+      }
+    } else if (predictedCursor === confirmedCursor && (lastAlignment.speaking_rate_sps || 0) >= 0.8) {
+      const nextIdx = nextWordIndex(confirmedCursor);
+      if (nextIdx !== null) {
+        const rate = Math.max(2.0, Math.min(7.0, lastAlignment.speaking_rate_sps));
+        const syllables = Math.max(1, karaoke.tokens[nextIdx]?.syllable_count || 1);
+        const stepMs = Math.max(150, Math.min(420, 1000 / rate)) * syllables;
+        if (now - lastConfirmAt >= stepMs) {
+          predictedCursor = nextIdx;
+          karaoke.update(predictedCursor);
+          scroll.target = activeY();
+        }
+      }
+    }
+    return;
+  }
   if (prefs.mode !== 'manual' || scroll.seeking) return;
   if (playing || scroll.jog || Math.abs(scroll.velocity) > .5 || Math.abs(scroll.nudgeSpeed) > .5) {
     const line = karaoke.firstOnLine(scroll.virtualScrollY + eyeY - prefs.size * prefs.line / 2);
@@ -388,6 +433,8 @@ function openPrompter() {
   $('prompter').hidden = false;
   presenting = true;
   resetTimer();
+  confirmedCursor = predictedCursor = -1;
+  lastConfirmAt = performance.now();
   lastAlignment = null;
   $('rtt').textContent = '— ms';
   karaoke.render(analysis.tokens);
@@ -401,6 +448,7 @@ function exit() {
   if (!presenting) return;
   pause();
   presenting = false;
+  confirmedCursor = predictedCursor = -1;
   releaseJog();
   voice.close();
   scroll.stop();

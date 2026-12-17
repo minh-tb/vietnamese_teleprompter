@@ -218,7 +218,7 @@ def check(page):
     assert page.evaluate("window.checkOutput()"), "Expected running, muted worklet graph"
     assert page.evaluate("document.querySelector('#rms').value > 0.004")
     assert page.evaluate("window.requested.video === false && window.testTrack.readyState === 'live'")
-    assert sizes and set(sizes) == {1024}
+    assert sizes and set(sizes) == {512}
     page.keyboard.press("Space")
     expect(button("#vad")).to_have_text("Mic off (press Space)")
     expect(mic).to_be_hidden()

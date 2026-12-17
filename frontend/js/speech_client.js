@@ -79,11 +79,17 @@ export class SpeechClient {
     }
     this.release();
     const generation = this.generation;
-    const context = this.context = new AudioContext();
+    const context = this.context = new AudioContext({ latencyHint: 'interactive' });
     await context.resume();
     if (generation !== this.generation) return;
     const stream = await navigator.mediaDevices.getUserMedia({
-      audio: {channelCount: 1, ...(deviceId ? {deviceId: {exact:deviceId}} : {})},
+      audio: {
+        channelCount: 1,
+        echoCancellation: false,
+        noiseSuppression: true,
+        autoGainControl: true,
+        ...(deviceId ? {deviceId: {exact:deviceId}} : {})
+      },
       video: false
     });
     if (generation !== this.generation) {
