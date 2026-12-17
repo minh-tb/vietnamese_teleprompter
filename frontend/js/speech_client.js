@@ -60,7 +60,7 @@ export class SpeechClient {
     }
   }
 
-  async listen(deviceId, isPlaying) {
+  async listen(deviceId, isPlaying, options = {}) {
     if (!this.ws) throw new Error('Reopen the prompter to reconnect voice tracking.');
     return this.capture(deviceId, data => {
       if (isPlaying() && !this.pending && this.ws?.readyState === WebSocket.OPEN &&
@@ -68,12 +68,12 @@ export class SpeechClient {
         this.ws.send(data);
         this.framesSent++;
       }
-    });
+    }, options);
   }
 
   // Both Studio and Voice Follow use the same muted worklet. Only listen()
   // forwards a frame to the local speech server.
-  async capture(deviceId, onFrame) {
+  async capture(deviceId, onFrame, options = {}) {
     if (!navigator.mediaDevices?.getUserMedia || !window.AudioWorkletNode) {
       throw new Error('Use localhost or HTTPS for microphone access.');
     }
@@ -82,12 +82,13 @@ export class SpeechClient {
     const context = this.context = new AudioContext({ latencyHint: 'interactive' });
     await context.resume();
     if (generation !== this.generation) return;
+    const raw = Boolean(options.rawMic);
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: {
         channelCount: 1,
         echoCancellation: false,
-        noiseSuppression: true,
-        autoGainControl: true,
+        noiseSuppression: !raw,
+        autoGainControl: !raw,
         ...(deviceId ? {deviceId: {exact:deviceId}} : {})
       },
       video: false

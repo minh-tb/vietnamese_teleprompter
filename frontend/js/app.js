@@ -10,12 +10,12 @@ const defaults = {
   mode:'voice', family:'sans', size:64, line:1.45, spacing:0, align:'center', width:82,
   speed:65, damping:220, eye:38, marker:'Pointers', delay:'0', device:'',
   theme:0, foreground:'#ffffff', background:'#000000', dim:30,
-  flipH:false, flipV:false, debug:false
+  flipH:false, flipV:false, rawMic:false, debug:false
 };
 const families = {
-  sans:'"Segoe UI", Arial, sans-serif',
+  sans:'-apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif',
   serif:'Georgia, "Times New Roman", serif',
-  mono:'Consolas, "Courier New", monospace'
+  mono:'"SF Mono", Menlo, Consolas, "Courier New", monospace'
 };
 const themes = [
   ['#ffffff','#000000'], ['#ffed42','#000000'], ['#ffb342','#000000'],
@@ -176,7 +176,7 @@ function settings() {
 }
 
 function change(key, value) {
-  if (key === 'device' || key === 'mode') micTest.stop();
+  if (key === 'device' || key === 'mode' || key === 'rawMic') micTest.stop();
   if ($(key)?.type === 'range') {
     const input = $(key);
     input.value = value;
@@ -345,7 +345,11 @@ async function play() {
   showPlay();
   try {
     if (prefs.mode === 'voice') {
-      await voice.listen($('device').value, () => playing && presenting && prefs.mode === 'voice');
+      await voice.listen(
+        $('device').value,
+        () => playing && presenting && prefs.mode === 'voice',
+        {rawMic: prefs.rawMic}
+      );
       if (id !== generation) return;
       microphones().catch(() => {});
     }
@@ -441,7 +445,7 @@ function openPrompter() {
   voice.connect(scriptText);
   scroll.start(frame);
   showPlay();
-  root.requestFullscreen?.().catch(() => {});
+  enterFullscreen().catch(() => {});
 }
 
 function exit() {
@@ -452,7 +456,7 @@ function exit() {
   releaseJog();
   voice.close();
   scroll.stop();
-  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  if (fullscreenEl()) leaveFullscreen().catch(() => {});
   $('studio').hidden = false;
   $('prompter').hidden = true;
   $('toast').hidden = true;
@@ -461,18 +465,44 @@ function exit() {
   updateRate();
 }
 
+function fullscreenEl() {
+  return document.fullscreenElement || document.webkitFullscreenElement || null;
+}
+
+function enterFullscreen() {
+  const fn = root.requestFullscreen || root.webkitRequestFullscreen;
+  if (!fn) return Promise.reject(new Error('unavailable'));
+  try {
+    return Promise.resolve(fn.call(root));
+  } catch (err) {
+    return Promise.reject(err);
+  }
+}
+
+function leaveFullscreen() {
+  const fn = document.exitFullscreen || document.webkitExitFullscreen;
+  if (!fn) return Promise.resolve();
+  try {
+    return Promise.resolve(fn.call(document));
+  } catch (err) {
+    return Promise.reject(err);
+  }
+}
+
 let windowed = false;
 function fullscreen() {
-  if (document.fullscreenElement) {
+  if (fullscreenEl()) {
     windowed = true;
-    document.exitFullscreen();
-  } else root.requestFullscreen?.().catch(() => notify('Fullscreen is unavailable.'));
+    leaveFullscreen().catch(() => {});
+  } else enterFullscreen().catch(() => notify('Fullscreen is unavailable.'));
 }
-document.addEventListener('fullscreenchange', () => {
-  if (!document.fullscreenElement && !windowed) exit();
+function onFullscreenChange() {
+  if (!fullscreenEl() && !windowed) exit();
   windowed = false;
   karaoke.measure();
-});
+}
+document.addEventListener('fullscreenchange', onFullscreenChange);
+document.addEventListener('webkitfullscreenchange', onFullscreenChange);
 
 function releaseJog() {
   scroll.jog = 0;

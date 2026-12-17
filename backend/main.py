@@ -5,7 +5,11 @@ import asyncio
 import json
 import logging
 import os
+import socket
+import ssl
+import sys
 import threading
+import urllib.request
 import webbrowser
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -16,11 +20,10 @@ from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from .asr_engine import MODEL_DIR, StreamingASRSession, load_recognizer
-from .script_store import SCRIPT_PATH, ScriptStore
+from .asr_engine import StreamingASRSession, load_recognizer
+from .paths import frontend_dir, model_dir
+from .script_store import ScriptStore
 from .vi_aligner import VietnameseAligner, token_payload, tokenize
-
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 
 class Text(BaseModel):
@@ -39,7 +42,10 @@ async def speech_socket(ws: WebSocket):
     await ws.accept()
     recognizer = ws.app.state.recognizer
     if recognizer is None:
-        await ws.send_json({"type": "error", "message": "Model unavailable. Run setup.bat."})
+        await ws.send_json({
+            "type": "error",
+            "message": "Model unavailable. Run setup.bat (Windows) or ./setup.sh (macOS/Linux).",
+        })
         await ws.close(code=1011)
         return
     session = StreamingASRSession(recognizer)
@@ -95,7 +101,7 @@ async def speech_socket(ws: WebSocket):
         pass
 
 
-def create_app(script_path: Path = SCRIPT_PATH, browser_url=None):
+def create_app(script_path: Path | None = None, browser_url=None):
     store = ScriptStore(script_path)
 
     @asynccontextmanager
@@ -116,7 +122,7 @@ def create_app(script_path: Path = SCRIPT_PATH, browser_url=None):
 
     @app.get("/api/health")
     def health():
-        return {"status": "ok", "offline": True, "model_dir": str(MODEL_DIR),
+        return {"status": "ok", "offline": True, "model_dir": str(model_dir()),
                 "model_loaded": app.state.recognizer is not None}
 
     @app.get("/api/scripts")
@@ -146,8 +152,50 @@ def create_app(script_path: Path = SCRIPT_PATH, browser_url=None):
         return token_payload(tokenize(body.text))
 
     app.websocket("/ws/speech")(speech_socket)
-    app.mount("/", StaticFiles(directory=PROJECT_ROOT / "frontend", html=True, check_dir=False))
+    app.mount("/", StaticFiles(directory=frontend_dir(), html=True, check_dir=False))
     return app
+
+
+def _can_bind(host: str, port: int) -> bool:
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    with socket.socket(family, socket.SOCK_STREAM) as sock:
+        try:
+            sock.bind((host, port))
+            return True
+        except OSError:
+            return False
+
+
+def _is_cue_studio_running(port: int, is_https: bool) -> bool:
+    scheme = "https" if is_https else "http"
+    url = f"{scheme}://127.0.0.1:{port}/api/health"
+    ctx = ssl._create_unverified_context() if is_https else None
+    try:
+        with urllib.request.urlopen(url, timeout=0.6, context=ctx) as resp:
+            if resp.status != 200:
+                return False
+            data = json.loads(resp.read().decode("utf-8"))
+            return data.get("status") == "ok" and data.get("offline") is True
+    except Exception:
+        return False
+
+
+def resolve_launch_port(
+    host: str,
+    requested_port: int,
+    explicit_port: bool,
+    is_https: bool = False,
+) -> tuple[int, bool]:
+    if _can_bind(host, requested_port):
+        return requested_port, False
+    if explicit_port:
+        return requested_port, False
+    if host in {"127.0.0.1", "localhost", "0.0.0.0"} and _is_cue_studio_running(requested_port, is_https):
+        return requested_port, True
+    for candidate in range(requested_port + 1, requested_port + 21):
+        if _can_bind(host, candidate):
+            return candidate, False
+    return requested_port, False
 
 
 def parse_args(argv=None):
@@ -161,14 +209,34 @@ def parse_args(argv=None):
     return parser.parse_args(argv)
 
 
-app = create_app()
-
-if __name__ == "__main__":
-    args = parse_args()
+def run_server(argv=None):
+    argv_list = list(sys.argv[1:] if argv is None else argv)
+    args = parse_args(argv_list)
+    explicit_port = any(a == "--port" or a.startswith("--port=") for a in argv_list) or bool(
+        os.getenv("TELEPROMPTER_PORT")
+    )
+    port, already_running = resolve_launch_port(
+        args.host, args.port, explicit_port, bool(args.ssl_certfile)
+    )
     host = "127.0.0.1" if args.host in {"0.0.0.0", "::"} else args.host
     if ":" in host:
         host = f"[{host}]"
-    url = f"{'https' if args.ssl_certfile else 'http'}://{host}:{args.port}/"
-    uvicorn.run(app if args.no_browser else create_app(browser_url=url),
-                host=args.host, port=args.port, ssl_certfile=args.ssl_certfile,
-                ssl_keyfile=args.ssl_keyfile)
+    url = f"{'https' if args.ssl_certfile else 'http'}://{host}:{port}/"
+    if already_running:
+        logging.info("Cue Studio is already running at %s", url)
+        if not args.no_browser:
+            webbrowser.open(url)
+        return
+    uvicorn.run(
+        app if args.no_browser else create_app(browser_url=url),
+        host=args.host,
+        port=port,
+        ssl_certfile=args.ssl_certfile,
+        ssl_keyfile=args.ssl_keyfile,
+    )
+
+
+app = create_app()
+
+if __name__ == "__main__":
+    run_server()

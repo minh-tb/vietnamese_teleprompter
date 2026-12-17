@@ -5,19 +5,23 @@ from pathlib import Path
 import numpy as np
 import sherpa_onnx
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-MODEL_DIR = PROJECT_ROOT / "models" / "vi-streaming-zipformer"
+from .paths import model_dir
+
+MODEL_DIR = model_dir()
 
 
-def load_recognizer(model_dir: Path = MODEL_DIR):
+def load_recognizer(model_dir_path: Path | None = None):
+    target_dir = model_dir() if model_dir_path is None else model_dir_path
     for filename in ("tokens.txt", "encoder.onnx", "decoder.onnx", "joiner.onnx"):
-        if not (model_dir / filename).is_file():
-            raise FileNotFoundError(f"Missing {filename}. Run setup.bat first.")
+        if not (target_dir / filename).is_file():
+            raise FileNotFoundError(
+                f"Missing {filename}. Run setup.bat (Windows) or ./setup.sh (macOS/Linux) first."
+            )
     return sherpa_onnx.OnlineRecognizer.from_transducer(
-        tokens=str(model_dir / "tokens.txt"),
-        encoder=str(model_dir / "encoder.onnx"),
-        decoder=str(model_dir / "decoder.onnx"),
-        joiner=str(model_dir / "joiner.onnx"),
+        tokens=str(target_dir / "tokens.txt"),
+        encoder=str(target_dir / "encoder.onnx"),
+        decoder=str(target_dir / "decoder.onnx"),
+        joiner=str(target_dir / "joiner.onnx"),
         num_threads=2,
         sample_rate=16000,
         feature_dim=80,

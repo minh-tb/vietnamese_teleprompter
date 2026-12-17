@@ -10,7 +10,7 @@
   --mint: #71e6c0;
   --tint: #203832;
   --pad: clamp(18px, 2.2vw, 38px);
-  font: 14px/1.45 "Segoe UI", system-ui, sans-serif;
+  font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   background: var(--base);
   color: var(--text);
 }
@@ -89,7 +89,7 @@ main { min-height: 0; display: flex; flex-direction: column; gap: 22px; padding:
 #save { min-height: 34px; padding: 0 11px; }
 #save .ico, #delete .ico { height: 16px; width: 16px; }
 #delete:hover:not(:disabled) { color: #ff9797; background: #42272c; }
-#text { flex: 1; min-height: 0; padding: 21px 26px; font: 400 clamp(17px, 1.26vw, 21px)/1.75 "Segoe UI", Arial, sans-serif; resize: none; color: #e1e4ea; caret-color: var(--mint); }
+#text { flex: 1; min-height: 0; padding: 21px 26px; font: 400 clamp(17px, 1.26vw, 21px)/1.75 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; resize: none; color: #e1e4ea; caret-color: var(--mint); }
 ::selection { background: #327860; color: white; }
 .stats { color: var(--soft); font-size: 12px; border-top: 1px solid var(--line); padding: 14px 24px; gap: 12px; font-variant-numeric: tabular-nums; }
 .stats span, #state { display: inline-flex; align-items: center; gap: 6px; }
@@ -175,8 +175,8 @@ input[type=checkbox]:checked::before { transform: translateX(15px); background: 
 [data-marker="Band"] .markers::before, [data-marker="Band"] .markers::after, [data-marker="Hidden"] .markers { display: none; }
 #countdown { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; color: white; background: #08090ccb; font-size: 30vh; font-weight: 700; pointer-events: none; }
 #debug-card, #hud, #toast, dialog { color: var(--text); background: #1a1d22f7; border: 1px solid #393c44; border-radius: 14px; box-shadow: 0 12px 40px #0005; }
-#debug-card { position: absolute; z-index: 4; top: 16px; right: 16px; width: min(340px, 90vw); padding: 15px; font: 13px/1.8 Consolas, monospace; pointer-events: none; }
-#partial { color: var(--mint); font-family: "Segoe UI", sans-serif; overflow-wrap: anywhere; max-height: 7.2em; overflow: hidden; }
+#debug-card { position: absolute; z-index: 4; top: 16px; right: 16px; width: min(340px, 90vw); padding: 15px; font: 13px/1.8 "SF Mono", Menlo, Consolas, monospace; pointer-events: none; }
+#partial { color: var(--mint); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; overflow-wrap: anywhere; max-height: 7.2em; overflow: hidden; }
 #badge { color: #dfbb70; }
 #badge.live { color: var(--mint); }
 #mic-status { overflow-wrap: anywhere; color: #c8d3df; font-variant-numeric: tabular-nums; }
@@ -198,7 +198,7 @@ dialog { width: min(390px, 90vw); padding: 20px 24px 25px; }
 dialog::backdrop { background: #08090ca8; }
 dialog .heading { margin-bottom: 16px; }
 dialog .row { padding: 7px 0; }
-kbd { font: 12px Consolas, monospace; border: 1px solid #42444d; border-radius: 5px; padding: 3px 7px; background: #25272c; }
+kbd { font: 12px "SF Mono", Menlo, Consolas, monospace; border: 1px solid #42444d; border-radius: 5px; padding: 3px 7px; background: #25272c; }
 dialog p { margin-top: 14px; color: var(--soft); font-size: 13px; }
 
 @media (max-width: 1060px) {

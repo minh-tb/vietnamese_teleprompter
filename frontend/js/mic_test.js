@@ -44,7 +44,7 @@ export function studioMicTest(client, refreshDevices) {
     let hint = 'Speak normally. Audio stays in this tab.';
     if (!run.ready) hint = 'Allow microphone access if prompted.';
     else if (stalled) hint = 'No PCM frames arriving. Check the input device and retry.';
-    else if (performance.now() - run.lastSignal > 2000) hint = 'No input signal. Check mute and Windows input settings.';
+    else if (performance.now() - run.lastSignal > 2000) hint = 'No input signal. Check mute and system microphone settings.';
     $('test-hint').textContent = hint;
   }
 
@@ -59,7 +59,7 @@ export function studioMicTest(client, refreshDevices) {
         current.level = pcmLevel(buffer);
         current.lastFrame = performance.now();
         if (current.level.rms > 0) current.lastSignal = current.lastFrame;
-      });
+      }, {rawMic: Boolean($('rawMic')?.checked)});
       render();
       await open;
       if (run !== current) return;
@@ -70,7 +70,7 @@ export function studioMicTest(client, refreshDevices) {
     } catch (error) {
       if (run !== current) return;
       const messages = {
-        NotAllowedError:'Microphone permission denied. Check browser and Windows microphone access.',
+        NotAllowedError:'Microphone permission denied. Check browser and system microphone permissions.',
         NotFoundError:'No microphone found. Connect an input device and try again.',
         OverconstrainedError:'That microphone is unavailable. Select another device.',
         NotReadableError:'Cannot open the microphone. Check whether another app is using it.'

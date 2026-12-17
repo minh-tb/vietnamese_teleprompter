@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import ssl
 import sys
 import urllib.request
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-MODEL_DIR = PROJECT_ROOT / "models" / "vi-streaming-zipformer"
+from backend.paths import model_dir
+
+MODEL_DIR = model_dir()
 REPO_BASE_URL = "https://huggingface.co/hynt/Zipformer-30M-RNNT-Streaming-6000h/resolve/main"
 
 MODEL_FILES = [
@@ -36,10 +38,18 @@ MODEL_FILES = [
 ]
 
 
+def _ssl_context() -> ssl.SSLContext:
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except ImportError:
+        return ssl.create_default_context()
+
+
 def _download_with_progress(url: str, dest: Path) -> None:
     part_path = dest.with_suffix(dest.suffix + ".part")
     req = urllib.request.Request(url, headers={"User-Agent": "vi-teleprompter-setup/1.0"})
-    with urllib.request.urlopen(req, timeout=120) as resp:
+    with urllib.request.urlopen(req, timeout=120, context=_ssl_context()) as resp:
         total = int(resp.headers.get("Content-Length") or 0)
         downloaded = 0
         last_pct = -10
@@ -99,13 +109,15 @@ def verify_model_load(model_dir: Path) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Download offline Vietnamese streaming ASR model.")
     parser.add_argument("--force", action="store_true", help="Re-download all files even if present.")
+    parser.add_argument("--model-dir", type=Path, default=MODEL_DIR, help="Target model directory.")
     args = parser.parse_args()
 
-    MODEL_DIR.mkdir(parents=True, exist_ok=True)
-    print(f"Target model directory: {MODEL_DIR}")
+    target_dir = args.model_dir
+    target_dir.mkdir(parents=True, exist_ok=True)
+    print(f"Target model directory: {target_dir}")
 
     for spec in MODEL_FILES:
-        dest = MODEL_DIR / spec["local"]
+        dest = target_dir / spec["local"]
         if not args.force and dest.exists() and dest.stat().st_size >= spec["min_bytes"]:
             print(f"[SKIP] {dest.name} already present ({dest.stat().st_size / (1024 * 1024):.2f} MB)")
             continue
@@ -119,8 +131,8 @@ def main() -> int:
         if spec["local"] == "tokens.txt":
             _normalize_tokens_file(dest)
 
-    _normalize_tokens_file(MODEL_DIR / "tokens.txt")
-    verify_model_load(MODEL_DIR)
+    _normalize_tokens_file(target_dir / "tokens.txt")
+    verify_model_load(target_dir)
     return 0
 
 

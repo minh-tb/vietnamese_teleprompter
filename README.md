@@ -1,48 +1,57 @@
 # Cue Studio
 
-A local Vietnamese teleprompter with voice tracking and manual scrolling.
+A 100% offline Vietnamese teleprompter with voice tracking, reverse karaoke, and smooth manual scrolling for Windows PC and Mac.
 
-## Start on Windows
+## Option 1: Standalone App (Zero Python Required)
 
-1. Install native 64-bit CPython 3.10 or newer. Run `setup.bat` once with internet access to install dependencies and verify the Vietnamese Zipformer model.
-2. Run `start.bat`. The default address is [127.0.0.1:8765](http://127.0.0.1:8765/). Keep the server window open during use. Press Ctrl+C in that window to stop it.
-3. Open the demo, create a script, or import UTF-8 text from a `.txt` or `.md` file. Use **Save** or Ctrl+S to keep edits.
-4. For Voice Follow, select your input under **Prompter settings → Microphone** and click **Test Microphone**. Allow microphone access if prompted. You can run the test with an empty script.
-5. Choose **Voice Follow** or **Manual**. Select **Start Teleprompter** to check framing, then press **Space** or **Play**. Manual playback works without a microphone.
+Download the release archive for your computer from **GitHub Releases**:
 
-## Check the microphone
+- **Windows PC (64-bit):** `CueStudio-windows-x64.zip` — extract and double-click `CueStudio.exe`.
+- **Mac (Apple Silicon M1–M4):** `CueStudio-macos-arm64.zip` — unzip and open `Cue Studio.app`.
+- **Mac (Intel):** `CueStudio-macos-x64.zip` — unzip and open `Cue Studio.app`.
 
-The Studio test analyzes PCM in the browser without recording or sending audio to the speech server. Check the device name, look for **running** beside AudioContext and watch the PCM frame count rise by about 31 per second. Speak normally. The RMS meter should move and VAD should show **Speech** when the level reaches 0.004.
+Both bundles already include the local Vietnamese Zipformer speech model and work **100% offline** with no internet connection or Python installation.
 
-If the count rises while RMS stays at zero, check the microphone mute switch and the selected Windows input. If the count stays at zero, check browser microphone access and retry. **Stop Test** releases the microphone. Changing inputs, hiding the tab or starting the prompter also ends the test.
+> **macOS first-launch note:** Unsigned open-source builds trigger a one-time Gatekeeper warning. Control-click (right-click) `Cue Studio.app` -> **Open**, or run:
+> ```bash
+> xattr -dr com.apple.quarantine "Cue Studio.app"
+> ```
 
-The launcher runs setup automatically if the virtual environment or model files are missing. After setup the application runs offline. If a download was damaged, run `.venv\Scripts\python.exe scripts\download_model.py --force` with internet access to replace the model files.
+## Option 2: Run from Source (Windows, macOS, or Linux)
 
-## Reading
+Requires Python 3.10 or newer (64-bit).
 
-In Voice Follow, read the underlined word. Matched words dim as you speak. Pause or go off script and the scrolling brakes. Click any word to pick up there. Speech only tracks reading position.
+- **Windows:** Double-click `start.bat`. First launch runs `setup.bat` automatically, creates `.venv`, installs dependencies, and downloads the ~48.5 MB Vietnamese Zipformer model once.
+- **macOS (Finder):** Double-click `Start Teleprompter.command` (or run `./start.sh` in Terminal). First launch runs `./setup.sh` automatically.
+- **Linux:** Run `./start.sh` in a terminal.
 
-In Manual, set a speed in pixels per second. The syllable and word rates are estimates based on the script and layout. Hold the jog control to shuttle in either direction, then release it to return to normal playback or pause. The wheel and left/right arrows nudge the script.
+After setup finishes, the app opens [http://127.0.0.1:8765/](http://127.0.0.1:8765/) and runs **100% offline**. If a model download is damaged, run `.venv/bin/python scripts/download_model.py --force` (or `.venv\Scripts\python.exe scripts\download_model.py --force` on Windows).
+
+## Reading & Shortcuts
+
+- **Voice Follow:** Read the underlined word. Matched Vietnamese syllables dim smoothly behind you (`60 ms` fade). Pause or ad-lib off-script and scrolling brakes automatically; click any word to jump and re-anchor.
+- **Manual:** Set continuous speed (`5–650 px/s`). Hold the spring-return **Jog** shuttle (`-3×` to `+3×`) to scrub in either direction; use mouse wheel or Left/Right arrows to nudge.
 
 | Key | Action |
 | --- | --- |
 | Space | Play or pause |
-| V | Switch playback mode |
+| V | Switch Voice Follow / Manual |
 | ↑ / ↓ | Raise or lower manual speed |
-| [ / ] | Decrease or increase font size |
+| [ / ] | Decrease or increase font size (`18–180 px`) |
 | M | Mirror horizontally |
 | R | Return to the beginning |
-| D | Toggle speech diagnostics |
+| D | Toggle diagnostic HUD |
 | F | Toggle fullscreen |
-| Esc | Return to the editor |
+| Esc | Return to the studio editor |
 
-## Local data and configuration
+## Local Data, Privacy & Configuration
 
-The default server listens only on this computer. Scripts live in `data/scripts.json`. The first launch creates a Vietnamese sample if this file is absent. Use **Export** to save a separate text copy. Display settings stay in browser local storage.
-
-During Voice Follow playback, audio passes from the browser to the configured server in memory. The application has no audio recording or camera feature. Pause, switching to Manual, hiding the tab, or leaving the prompter releases the microphone. Diagnostics display the current transcript in memory.
-
-Use `start.bat --no-browser --port 8766` to change the port and open the page yourself. Equivalent options are available via `.venv\Scripts\python.exe -m backend.main`.
+- **Zero Webcam & Zero Recording:** Cue Studio never accesses any camera (`video: false`) and never writes audio to disk. Microphone PCM frames are processed strictly in RAM.
+- **Script Storage:** Source runs store scripts in `data/scripts.json` (seeding a Vietnamese demo script if absent). Standalone bundles store scripts in:
+  - **Windows:** `%LOCALAPPDATA%\CueStudio\data\scripts.json`
+  - **macOS:** `~/Library/Application Support/CueStudio/data/scripts.json`
+  - **Linux:** `~/.local/share/CueStudio/data/scripts.json`
+- **CLI / Environment Options:** Pass flags to `start.bat`, `./start.sh`, or `CueStudio`:
 
 | Argument | Environment variable | Default |
 | --- | --- | --- |
@@ -51,13 +60,16 @@ Use `start.bat --no-browser --port 8766` to change the port and open the page yo
 | `--ssl-certfile` | `TELEPROMPTER_SSL_CERTFILE` | unset |
 | `--ssl-keyfile` | `TELEPROMPTER_SSL_KEYFILE` | unset |
 | `--no-browser` | `TELEPROMPTER_NO_BROWSER=1` | open browser |
+| — | `TELEPROMPTER_DATA_DIR` | OS app data / repo root |
+| — | `TELEPROMPTER_MODEL_DIR` | bundled / `models/` |
 
-Keep the default host for single-computer use. Binding a network interface makes the script library available to other clients without authentication. For a trusted network deployment, use both TLS options with a certificate trusted by the reading device. Voice Follow needs a secure browser context such as localhost or HTTPS.
+## Building a Standalone Bundle Locally & Testing
 
-## Verification
-
-- Run `.venv\Scripts\pytest.exe -v` after setup. The model smoke test uses real local inference and the API tests use a temporary script store.
-- With a recent Node.js installation, run `node --test tests/frontend.test.mjs` for resampling and scroll physics.
-- For optional browser checks, run the server on the default port and use a Python environment with Playwright and installed Chrome to run `python tests/browser_check.py`. The test uses a disposable browser context, an unsaved draft and a synthesized tone. To test another address, set `CUE_TEST_URL`.
-
-Node.js and Playwright are only needed for their respective developer tests.
+- **Run Python tests:** `.venv\Scripts\pytest.exe -v` (Windows) or `.venv/bin/pytest -v` (macOS/Linux).
+- **Run JS unit tests:** `node --test tests/frontend.test.mjs`.
+- **Build standalone OS bundle:**
+  ```bash
+  pip install pyinstaller
+  python scripts/build_bundle.py
+  ```
+  This builds, smoke-tests the frozen executable offline, and writes `dist/CueStudio-<os>-<arch>.zip`.

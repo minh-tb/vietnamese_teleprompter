@@ -105,3 +105,52 @@ test('voice spring follows, brakes on ad-libs and seeks while paused', async () 
   for (let i = 0; i < 90; i++) sc.step(1/60);
   assert.ok(Math.abs(sc.virtualScrollY - 800) < 1);
 });
+
+test('SpeechClient capture toggles noiseSuppression and autoGainControl for rawMic', async t => {
+  const seen = [];
+  const origNav = globalThis.navigator;
+  const origWin = globalThis.window;
+  const origCtx = globalThis.AudioContext;
+  const origWorklet = globalThis.AudioWorkletNode;
+  const sink = { gain: { value: 1 }, connect() {}, disconnect() {} };
+  const source = { connect() {}, disconnect() {} };
+  const track = { label: 'Studio Mic', stop() {}, onended: null };
+  const stream = { getAudioTracks: () => [track], getTracks: () => [track] };
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { mediaDevices: { getUserMedia: async c => { seen.push(c); return stream; } } }
+  });
+  globalThis.AudioContext = class {
+    state = 'running';
+    destination = {};
+    audioWorklet = { addModule: async () => {} };
+    async resume() {}
+    async close() {}
+    createMediaStreamSource() { return source; }
+    createGain() { return sink; }
+  };
+  globalThis.AudioWorkletNode = class {
+    port = { onmessage: null, close() {} };
+    connect() {}
+    disconnect() {}
+  };
+  globalThis.window = { AudioWorkletNode: globalThis.AudioWorkletNode };
+  const client = new SpeechClient(() => {}, () => {}, () => {});
+  t.after(() => {
+    client.close();
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: origNav });
+    globalThis.window = origWin;
+    globalThis.AudioContext = origCtx;
+    globalThis.AudioWorkletNode = origWorklet;
+  });
+  await client.capture('', () => {});
+  await client.capture('', () => {}, { rawMic: true });
+  assert.deepEqual(seen[0], {
+    audio: { channelCount: 1, echoCancellation: false, noiseSuppression: true, autoGainControl: true },
+    video: false
+  });
+  assert.deepEqual(seen[1], {
+    audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    video: false
+  });
+});

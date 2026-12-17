@@ -11,7 +11,7 @@ set "PYTHON_EXE="
 :: 1. Prefer Windows Python Launcher (py -3), skipping MSYS2/MinGW builds
 where py >nul 2>&1
 if not errorlevel 1 (
-    for /f "usebackq delims=" %%I in (`py -3 -c "import sys; v=sys.version.lower(); p=sys.executable.lower(); assert 'mingw' not in v and 'msys' not in p; print(sys.executable)" 2^>nul`) do (
+    for /f "usebackq delims=" %%I in (`py -3 -c "import sys; v=sys.version.lower(); p=sys.executable.lower(); assert sys.version_info >= (3,10) and 'mingw' not in v and 'msys' not in p; print(sys.executable)" 2^>nul`) do (
         set "PYTHON_EXE=%%I"
     )
 )
@@ -22,7 +22,7 @@ if not defined PYTHON_EXE (
         if not defined PYTHON_EXE (
             echo "%%P" | findstr /i "msys mingw cygwin WindowsApps" >nul
             if errorlevel 1 (
-                "%%P" -c "import sys; assert 'mingw' not in sys.version.lower(); print(sys.executable)" >nul 2>&1
+                "%%P" -c "import sys; assert sys.version_info >= (3,10) and 'mingw' not in sys.version.lower(); print(sys.executable)" >nul 2>&1
                 if not errorlevel 1 set "PYTHON_EXE=%%P"
             )
         )
@@ -33,7 +33,7 @@ if not defined PYTHON_EXE (
 if not defined PYTHON_EXE (
     for /d %%D in ("%LOCALAPPDATA%\Python\pythoncore-*" "%LOCALAPPDATA%\Programs\Python\Python3*" "%ProgramFiles%\Python3*") do (
         if not defined PYTHON_EXE if exist "%%~D\python.exe" (
-            "%%~D\python.exe" -c "import sys; assert 'mingw' not in sys.version.lower()" >nul 2>&1
+            "%%~D\python.exe" -c "import sys; assert sys.version_info >= (3,10) and 'mingw' not in sys.version.lower()" >nul 2>&1
             if not errorlevel 1 set "PYTHON_EXE=%%~D\python.exe"
         )
     )

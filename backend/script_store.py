@@ -8,8 +8,9 @@ from tempfile import NamedTemporaryFile
 from threading import RLock
 from uuid import uuid4
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-SCRIPT_PATH = PROJECT_ROOT / "data" / "scripts.json"
+from .paths import script_path
+
+SCRIPT_PATH = script_path()
 DEMO = """Xin chào các bạn, chào mừng đến với phòng thu của chúng tôi!
 
 Hôm nay, chúng ta sẽ cùng khám phá cách kể một câu chuyện thật tự nhiên trước khán giả. Hãy hít một hơi sâu, thả lỏng vai và bắt đầu bằng một nụ cười.
@@ -33,8 +34,8 @@ def _script(title, text, script_id=None):
 
 
 class ScriptStore:
-    def __init__(self, path: Path = SCRIPT_PATH):
-        self.path = path
+    def __init__(self, path: Path | None = None):
+        self.path = script_path() if path is None else path
         self.lock = RLock()
 
     def _write(self, scripts):
