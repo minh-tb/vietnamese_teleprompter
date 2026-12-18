@@ -148,7 +148,7 @@ def check(page):
     check_studio_mic(page)
     assert not connections and not sizes
     page.click("#manual")
-    for field, values in [("size", [18, 180, 64]), ("speed", [5, 650, 120])]:
+    for field, values in [("size", [18, 400, 64]), ("speed", [5, 650, 120])]:
         for value in values:
             page.fill("#" + field + "-value", str(value))
             page.keyboard.press("Enter")
@@ -195,6 +195,12 @@ def check(page):
     assert timer.inner_text() == "0:01"
     page.keyboard.press("Space")
     expect(timer).to_have_text("0:02")
+    assert button("#hud").evaluate("e => !e.classList.contains('quiet')")
+    page.mouse.move(400, 300)
+    page.wait_for_timeout(350)
+    assert button("#hud").evaluate("e => e.classList.contains('quiet')")
+    page.mouse.move(400, 860)
+    assert button("#hud").evaluate("e => !e.classList.contains('quiet')")
     page.keyboard.press("r")
     expect(timer).to_have_text("0:00")
     page.keyboard.press("Space")

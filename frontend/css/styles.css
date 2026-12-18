@@ -102,9 +102,9 @@ main { min-height: 0; display: flex; flex-direction: column; gap: 22px; padding:
 .preview button .ico { width: 15px; height: 15px; }
 .surface { background: var(--tp-bg); color: var(--tp-fg); position: relative; overflow: hidden; }
 #sample { height: clamp(142px, 22vh, 300px); border: 1px solid var(--line); border-radius: 14px; display: grid; align-items: center; --marker-y: 50%; }
-.copy { width: var(--tp-width); margin-inline: auto; font-family: var(--tp-family); font-weight: 600; line-height: var(--tp-line); text-align: var(--tp-align); overflow-wrap: anywhere; }
-#excerpt { font-size: clamp(14px, var(--preview-size), 64px); letter-spacing: var(--preview-spacing); position: absolute; inset-inline: 0; top: 50%; z-index: 1; max-height: 3lh; overflow: hidden; }
-.copy span { transition: opacity 60ms ease-out; }
+.copy { width: var(--tp-width); margin-inline: auto; font-family: var(--tp-family); font-weight: 600; line-height: var(--tp-line); text-align: var(--tp-align); overflow-wrap: break-word; word-break: normal; }
+#excerpt { font-size: clamp(14px, var(--preview-size), 72px); letter-spacing: var(--preview-spacing); position: absolute; inset-inline: 0; top: 50%; z-index: 1; max-height: 3lh; overflow: hidden; }
+.copy span { transition: opacity 90ms ease-out; }
 .copy .is-spoken { opacity: var(--tp-dim-opacity); }
 .copy .is-active { text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: .16em; text-decoration-thickness: .065em; text-shadow: 0 0 .38em color-mix(in srgb, var(--accent) 25%, transparent); }
 #settings { border-left: 1px solid var(--line); }
@@ -162,8 +162,9 @@ input[type=checkbox]:checked::before { transform: translateX(15px); background: 
 
 /* Only the script layer is optically reversed. */
 #prompter { position: fixed; inset: 0; --marker-y: var(--tp-eye); }
+#prompter.quiet-cursor { cursor: none; }
 #stage { position: absolute; inset: 0; transform-origin: center var(--tp-eye); transform: scaleX(var(--flip-h)) scaleY(var(--flip-v)); }
-#track { position: relative; font-size: var(--tp-size); letter-spacing: var(--tp-spacing); white-space: pre-wrap; will-change: transform; user-select: none; }
+#track { position: relative; padding-block: 0.25em; font-size: var(--tp-size); letter-spacing: var(--tp-spacing); white-space: pre-wrap; will-change: transform; user-select: none; }
 #track span { cursor: pointer; }
 #track span:hover { text-decoration: underline; text-underline-offset: .16em; }
 .markers { position: absolute; top: var(--marker-y); left: 0; width: 100%; pointer-events: none; z-index: 2; }
@@ -181,8 +182,8 @@ input[type=checkbox]:checked::before { transform: translateX(15px); background: 
 #badge.live { color: var(--mint); }
 #mic-status { overflow-wrap: anywhere; color: #c8d3df; font-variant-numeric: tabular-nums; }
 #rms { width: 44%; }
-#hud { position: absolute; z-index: 5; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; gap: 5px; align-items: center; justify-content: center; max-width: 96vw; width: max-content; padding: 9px; flex-wrap: wrap; transition: opacity .25s; }
-#hud.quiet:not(:hover):not(:focus-within) { opacity: .17; }
+#hud { position: absolute; z-index: 5; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; gap: 5px; align-items: center; justify-content: center; max-width: 96vw; width: max-content; padding: 9px; flex-wrap: wrap; transition: transform 220ms cubic-bezier(.22, 1, .36, 1), opacity 180ms ease; }
+#hud.quiet:not(:has(:focus-visible)) { transform: translate(-50%, calc(100% + 36px)); opacity: 0; pointer-events: none; }
 #elapsed { min-width: 5ch; margin-inline: 4px; text-align: center; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
 #play { width: 44px; min-height: 44px; border-radius: 50%; }
 #mode { padding: 0 8px; }

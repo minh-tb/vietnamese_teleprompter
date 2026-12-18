@@ -37,7 +37,7 @@ After setup finishes, the app opens [http://127.0.0.1:8765/](http://127.0.0.1:87
 | Space | Play or pause |
 | V | Switch Voice Follow / Manual |
 | ↑ / ↓ | Raise or lower manual speed |
-| [ / ] | Decrease or increase font size (`18–180 px`) |
+| [ / ] | Decrease or increase font size (`18–400 px`) |
 | M | Mirror horizontally |
 | R | Return to the beginning |
 | D | Toggle diagnostic HUD |

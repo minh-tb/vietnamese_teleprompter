@@ -26,25 +26,33 @@ export class ScrollController {
     const dt = Math.min(.05, Math.max(0, seconds));
     const tracking = this.playing && this.mode === 'voice' && this.onScript;
     let y = this.virtualScrollY;
-    if (this.seeking || (tracking && !this.jog)) {
-      // Exact critically damped spring step. Compensate ASR lookahead lag when voice tracking.
-      const effectiveDamping = this.seeking ? this.damping : Math.min(this.damping, 130);
-      const omega = 4.6 / (effectiveDamping / 1000);
-      const target = this.target + (this.seeking ? 0 : this.feed * .24);
-      const distance = y - target;
+    if (this.seeking) {
+      // Exact critically damped spring step for explicit click-seek / reset.
+      const omega = 4.6 / (this.damping / 1000);
+      const distance = y - this.target;
       const b = this.velocity + omega * distance;
       const decay = Math.exp(-omega * dt);
-      y = target + (distance + b * dt) * decay;
+      y = this.target + (distance + b * dt) * decay;
       this.velocity = (this.velocity - omega * b * dt) * decay;
-      if (this.seeking && Math.abs(y - target) < .25 && Math.abs(this.velocity) < 2) {
+      if (Math.abs(y - this.target) < .25 && Math.abs(this.velocity) < 2) {
         this.seeking = false;
-        y = target;
+        y = this.target;
         this.velocity = 0;
       }
+    } else if (tracking && !this.jog) {
+      // Cinema-smooth monotonic velocity glide for Voice Follow.
+      const target = Math.max(y, this.target + this.feed * .18);
+      const kp = Math.max(2.2, Math.min(4.2, 0.7 / (this.damping / 1000)));
+      const maxCatchup = Math.max(240, this.feed * 2.4 + 180);
+      const desiredSpeed = Math.min(maxCatchup, Math.max(0, this.feed * 0.85 + (target - y) * kp));
+      const tau = desiredSpeed > this.velocity ? .16 : .22;
+      const delta = (desiredSpeed - this.velocity) * (1 - Math.exp(-dt / tau));
+      y += desiredSpeed * dt - delta * tau;
+      this.velocity += delta;
     } else {
       const cruise = this.playing && this.mode === 'manual';
       const speed = this.jog ? this.speed * this.jog : cruise ? this.speed : 0;
-      const tau = this.mode === 'voice' && !this.jog ? .045 : this.damping / 1000;
+      const tau = this.mode === 'voice' && !this.jog ? .24 : this.damping / 1000;
       const delta = (speed - this.velocity) * (1 - Math.exp(-dt / tau));
       y += speed * dt - delta * tau;
       this.velocity += delta;

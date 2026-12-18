@@ -50,7 +50,31 @@ export class KaraokeRenderer {
     if (!this.nodes.length || !this.track.offsetWidth) return;
     // Offsets are relative to the track, independent of its GPU transforms.
     this.offsets = this.nodes.map(node => node.offsetTop + node.offsetHeight / 2);
+    this.lineIndex = new Int32Array(this.nodes.length);
+    this.continuousOffsets = new Array(this.nodes.length);
+    const lines = [];
+    for (let i = 0; i < this.offsets.length; i++) {
+      const y = this.offsets[i];
+      if (!lines.length || Math.abs(y - lines[lines.length - 1].y) > 4) {
+        lines.push({ y, start: i, end: i });
+      } else {
+        lines[lines.length - 1].end = i;
+      }
+    }
+    for (let l = 0; l < lines.length; l++) {
+      const { y, start, end } = lines[l];
+      const nextY = l + 1 < lines.length ? lines[l + 1].y : y;
+      const count = end - start + 1;
+      for (let i = start; i <= end; i++) {
+        this.lineIndex[i] = l;
+        this.continuousOffsets[i] = y + ((i - start) / count) * (nextY - y);
+      }
+    }
     this.onLayout();
+  }
+
+  sameLine(a, b) {
+    return a != null && b != null && this.lineIndex?.[a] === this.lineIndex?.[b];
   }
 
   firstOnLine(y) {

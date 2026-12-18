@@ -27,7 +27,8 @@ let analysis, scriptText, editTimer, toastTimer, quietTimer;
 let presenting = false, playing = false, starting = false, generation = 0;
 let playedMs = 0, startedAt = 0, elapsedSeconds = 0;
 let lastAlignment, lastUpdate, eyeY, requestNumber = 0;
-let lastMicUpdate = 0;
+let lastMicUpdate = 0, lastPointer = null, pointerHeld = false, inHudZone = false;
+const HUD_ZONE_PX = 108;
 let confirmedCursor = -1, predictedCursor = -1, lastConfirmAt = 0;
 const scroll = new ScrollController($('track'));
 const karaoke = new KaraokeRenderer($('track'), seek, layout);
@@ -213,6 +214,18 @@ function activeY() {
   return (karaoke.offsets[karaoke.active] ?? karaoke.offsets.at(-1)) - eyeY;
 }
 
+function continuousActiveY() {
+  const y = karaoke.continuousOffsets?.[karaoke.active]
+    ?? karaoke.offsets[karaoke.active]
+    ?? karaoke.offsets.at(-1);
+  return y - eyeY;
+}
+
+function fontSizeStep(size, dir) {
+  if (dir > 0) return size < 60 ? 2 : size < 140 ? 4 : size < 240 ? 8 : 12;
+  return size <= 60 ? 2 : size <= 140 ? 4 : size <= 240 ? 8 : 12;
+}
+
 function updateMicStatus() {
   const status = $('mic-status');
   status.hidden = !playing || prefs.mode !== 'voice';
@@ -266,7 +279,7 @@ function alignment(msg) {
       predictedCursor = confirmedCursor;
     }
     karaoke.update(predictedCursor);
-    scroll.target = activeY();
+    scroll.target = continuousActiveY();
     scroll.onScript = msg.on_script;
     const line = prefs.size * prefs.line;
     const lines = (scroll.max - scroll.min) / line + 1;
@@ -317,7 +330,7 @@ function showPlay() {
   scroll.playing = playing;
   updateMicStatus();
   debug();
-  wake();
+  wake(playing ? 0 : 220);
 }
 
 function pause() {
@@ -363,6 +376,7 @@ async function play() {
     starting = false;
     startedAt = performance.now();
     playing = true;
+    if ($('hud').contains(document.activeElement)) document.activeElement.blur();
     showPlay();
   } catch (error) {
     if (id !== generation) return;
@@ -387,7 +401,7 @@ function frame(now) {
     updateMicStatus();
     lastMicUpdate = now;
   }
-  if (scroll.onScript && now - lastUpdate > 450) {
+  if (scroll.onScript && now - lastUpdate > 600) {
     scroll.onScript = false;
     debug();
   }
@@ -399,14 +413,15 @@ function frame(now) {
       }
     } else if (predictedCursor === confirmedCursor && (lastAlignment.speaking_rate_sps || 0) >= 0.8) {
       const nextIdx = nextWordIndex(confirmedCursor);
-      if (nextIdx !== null) {
+      const anchorIdx = confirmedCursor < 0 ? 0 : confirmedCursor;
+      if (nextIdx !== null && karaoke.sameLine(anchorIdx, nextIdx)) {
         const rate = Math.max(2.0, Math.min(7.0, lastAlignment.speaking_rate_sps));
         const syllables = Math.max(1, karaoke.tokens[nextIdx]?.syllable_count || 1);
         const stepMs = Math.max(150, Math.min(420, 1000 / rate)) * syllables;
         if (now - lastConfirmAt >= stepMs) {
           predictedCursor = nextIdx;
           karaoke.update(predictedCursor);
-          scroll.target = activeY();
+          scroll.target = continuousActiveY();
         }
       }
     }
@@ -423,15 +438,31 @@ function frame(now) {
   }
 }
 
-function wake() {
+function isInHudZone(clientY) {
+  return clientY >= innerHeight - HUD_ZONE_PX;
+}
+
+function sinkHud() {
+  if (!playing || pointerHeld || inHudZone) return;
+  $('hud').classList.add('quiet');
+  $('prompter').classList.add('quiet-cursor');
+}
+
+function wake(delayMs = 220) {
   $('hud').classList.remove('quiet');
+  $('prompter').classList.remove('quiet-cursor');
   clearTimeout(quietTimer);
-  if (playing) quietTimer = setTimeout(() => $('hud').classList.add('quiet'), 3200);
+  if (!playing || pointerHeld || inHudZone) return;
+  if (delayMs <= 0) sinkHud();
+  else quietTimer = setTimeout(sinkHud, delayMs);
 }
 
 function openPrompter() {
   if (!analysis?.stats.word_count) return;
   micTest.stop();
+  lastPointer = null;
+  pointerHeld = false;
+  inHudZone = false;
   document.body.removeAttribute('data-drawer');
   $('studio').hidden = true;
   $('prompter').hidden = false;
@@ -452,6 +483,9 @@ function exit() {
   if (!presenting) return;
   pause();
   presenting = false;
+  lastPointer = null;
+  pointerHeld = false;
+  inHudZone = false;
   confirmedCursor = predictedCursor = -1;
   releaseJog();
   voice.close();
@@ -547,8 +581,8 @@ $('flipV').onclick = $('mirrorV').onclick = () => change('flipV', !prefs.flipV);
 $('diagnostics').onclick = () => { change('debug', !prefs.debug); updateMicStatus(); debug(); };
 $('faster').onclick = () => change('speed', prefs.speed + 5);
 $('slower').onclick = () => change('speed', prefs.speed - 5);
-$('larger').onclick = () => change('size', prefs.size + 1);
-$('smaller').onclick = () => change('size', prefs.size - 1);
+$('larger').onclick = () => change('size', Math.min(400, prefs.size + fontSizeStep(prefs.size, 1)));
+$('smaller').onclick = () => change('size', Math.max(18, prefs.size - fontSizeStep(prefs.size, -1)));
 $('jog').oninput = event => {
   scroll.seeking = false;
   scroll.jog = +event.target.value;
@@ -557,8 +591,48 @@ for (const name of ['pointerup','pointercancel','lostpointercapture','keyup','bl
   $('jog').addEventListener(name, releaseJog);
 }
 window.addEventListener('blur', releaseJog);
-$('prompter').addEventListener('pointermove', wake);
-$('prompter').addEventListener('pointerdown', wake);
+$('hud').addEventListener('pointerdown', event => {
+  pointerHeld = true;
+  inHudZone = isInHudZone(event.clientY);
+  wake();
+});
+$('hud').addEventListener('input', () => wake());
+for (const name of ['pointerup','pointercancel','blur']) {
+  window.addEventListener(name, () => {
+    if (pointerHeld) {
+      pointerHeld = false;
+      wake();
+    }
+  });
+}
+$('prompter').addEventListener('pointermove', event => {
+  const nowInZone = isInHudZone(event.clientY);
+  const zoneChanged = nowInZone !== inHudZone;
+  inHudZone = nowInZone;
+  if (nowInZone) {
+    lastPointer = {x: event.clientX, y: event.clientY};
+    wake();
+    return;
+  }
+  if (zoneChanged) {
+    lastPointer = {x: event.clientX, y: event.clientY};
+    wake(120);
+    return;
+  }
+  if (lastPointer && Math.hypot(event.clientX - lastPointer.x, event.clientY - lastPointer.y) < 4) return;
+  lastPointer = {x: event.clientX, y: event.clientY};
+  wake(220);
+});
+for (const name of ['pointerleave','mouseleave']) {
+  document.documentElement.addEventListener(name, () => {
+    inHudZone = false;
+    sinkHud();
+  });
+}
+$('prompter').addEventListener('pointerdown', event => {
+  inHudZone = isInHudZone(event.clientY);
+  wake();
+});
 $('prompter').addEventListener('wheel', event => {
   event.preventDefault();
   const amount = event.deltaY * (event.deltaMode ? 24 : 1);

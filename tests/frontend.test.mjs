@@ -89,21 +89,30 @@ test('manual cruise is frame-rate independent and stops smoothly', async () => {
   }
 });
 
-test('voice spring follows, brakes on ad-libs and seeks while paused', async () => {
+test('voice glide moves forward smoothly, ignores tiny backward jitter, brakes softly and seeks cleanly', async () => {
   const { ScrollController } = await import('../frontend/js/scroll_controller.js');
   const sc = new ScrollController({style:{}});
-  Object.assign(sc, {playing:true, mode:'voice', damping:220, max:2000, target:400, onScript:true});
-  for (let i = 0; i < 10; i++) sc.step(1/60);
-  const before = sc.virtualScrollY;
-  assert.ok(before > 200 && before < 400);
+  Object.assign(sc, {playing:true, mode:'voice', damping:220, max:2000, target:400, feed:180, onScript:true});
+  for (let i = 0; i < 15; i++) sc.step(1/60);
+  const moved = sc.virtualScrollY;
+  assert.ok(moved > 40 && moved < 350);
+  // Small backward target jitter during active voice tracking must not jerk scroll backward.
+  sc.target = moved - 40;
+  sc.step(1/60);
+  assert.ok(sc.virtualScrollY >= moved);
+  // Off-script pause brakes gently (~240ms tau) and settles cleanly.
   sc.onScript = false;
   sc.target = 900;
-  for (let i = 0; i < 30; i++) sc.step(1/60);
-  assert.ok(sc.virtualScrollY < 500 && Math.abs(sc.velocity) < 2);
-  sc.playing = false;
-  sc.seek(800);
+  for (let i = 0; i < 6; i++) sc.step(1/60);
+  const coasting = sc.velocity;
+  assert.ok(coasting > 10);
   for (let i = 0; i < 90; i++) sc.step(1/60);
-  assert.ok(Math.abs(sc.virtualScrollY - 800) < 1);
+  assert.ok(sc.virtualScrollY < 600 && Math.abs(sc.velocity) < 2);
+  // Explicit click-seek still moves sharply to any target (including upward).
+  sc.playing = false;
+  sc.seek(200);
+  for (let i = 0; i < 90; i++) sc.step(1/60);
+  assert.ok(Math.abs(sc.virtualScrollY - 200) < 1);
 });
 
 test('SpeechClient capture toggles noiseSuppression and autoGainControl for rawMic', async t => {

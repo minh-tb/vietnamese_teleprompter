@@ -146,18 +146,28 @@ def test_no_single_word_jump_and_no_replaying_partials():
 def test_vad_timeout_and_resume():
     a = follow("Xin chào thế giới")
     a.process_asr_update("xin", now=0)
-    a.process_asr_update("xin", now=.44)
+    a.process_asr_update("xin", now=.58)
     assert a.on_script
-    a.process_asr_update("xin", now=.46)
+    a.process_asr_update("xin", now=.62)
     assert not a.on_script and a.cursor_index == 0
-    a.process_asr_update("xin chào", now=.7)
+    a.process_asr_update("xin chào", now=.8)
     assert a.on_script
-    a.process_asr_update("xin chào", now=.8, vad_speech=False)
+    a.process_asr_update("xin chào", now=.9, vad_speech=False)
     assert not a.on_script and a.cursor_index == 1
-    a.process_asr_update("xin chào tự do", now=1)
+    a.process_asr_update("xin chào tự do", now=1.1)
     assert not a.on_script and a.cursor_index == 1
-    a.process_asr_update("xin chào tự do thế giới", now=1.2)
+    a.process_asr_update("xin chào tự do thế giới", now=1.3)
     assert a.on_script and a.cursor_index == 3
+
+
+def test_rolling_speaking_rate_stays_smooth_and_bounded():
+    a = follow("một hai ba bốn năm sáu bảy tám chín mười")
+    a.process_asr_update("một", now=0.0)
+    a.process_asr_update("một hai ba bốn", now=0.18)  # sudden 3-word burst
+    assert 1.5 <= a.speaking_rate_sps <= 7.5
+    for idx, words in enumerate(["một hai ba bốn năm", "một hai ba bốn năm sáu"], start=1):
+        a.process_asr_update(words, now=0.18 + idx * 0.25)
+    assert 1.5 <= a.speaking_rate_sps <= 7.5
 
 
 def test_partial_revisions_and_jump_limit():

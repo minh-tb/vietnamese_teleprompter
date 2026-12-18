@@ -103,6 +103,7 @@ class VietnameseAligner:
         self._committed_asr_len = 0
         self._last_words = []
         self._last_match = None
+        self._rate_events: list[tuple[float, int]] = []
         self.speaking_rate_sps = 0.0
         self.on_script = False
         self.confidence = 0.0
@@ -210,16 +211,24 @@ class VietnameseAligner:
             self._last_words = words
             matched = self._consume(words)
             if matched or (vad_speech and self.on_script):
-                if matched and self._last_match is not None:
-                    dt = now - self._last_match
-                    if .05 <= dt <= 2:
-                        sample = min(12.0, matched / dt)
-                        self.speaking_rate_sps = (.75 * self.speaking_rate_sps + .25 * sample
-                                                  if self.speaking_rate_sps else sample)
+                if matched:
+                    self._rate_events.append((now, matched))
+                    cutoff = now - 2.5
+                    while len(self._rate_events) > 2 and self._rate_events[0][0] < cutoff:
+                        self._rate_events.pop(0)
+                    if len(self._rate_events) >= 2:
+                        span = self._rate_events[-1][0] - self._rate_events[0][0]
+                        if span >= .15:
+                            total = sum(count for _, count in self._rate_events[1:])
+                            window_rate = max(1.5, min(7.5, total / span))
+                            self.speaking_rate_sps = (
+                                .65 * self.speaking_rate_sps + .35 * window_rate
+                                if self.speaking_rate_sps else window_rate
+                            )
                 self._last_match = now
 
         if (is_endpoint or (not vad_speech and not matched) or self._last_match is None
-                or now - self._last_match >= .45):
+                or now - self._last_match >= .60):
             self.on_script = False
         if not self.on_script:
             self.confidence = 0.0
