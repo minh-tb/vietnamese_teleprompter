@@ -3,14 +3,17 @@
 import re
 import time
 import unicodedata
+from collections import deque
 from dataclasses import dataclass
 from functools import lru_cache
+from itertools import islice
 
 from .vi_numbers import PUNCTUATION, expand_token_spoken_variants
 
 TONES = frozenset("\u0300\u0301\u0303\u0309\u0323")
 ONSETS = {"ngh": "ng", "gh": "g", "gi": "z", "tr": "ch", "d": "z",
           "r": "z", "x": "s", "k": "c", "q": "c"}
+_TOKEN_RE = re.compile(r"\S+")
 
 
 @lru_cache(maxsize=8192)
@@ -45,6 +48,7 @@ class ScriptToken:
     space: str
     variants: list[list[str]]
     is_foreign_or_oov: bool
+    variant_forms: tuple[tuple[tuple[str, str, str], ...], ...] = ()
 
     def public(self):
         return {"index": self.index, "raw": self.raw, "space": self.space,
@@ -56,10 +60,12 @@ class ScriptToken:
 def tokenize(text: str) -> list[ScriptToken]:
     tokens = []
     end = 0
-    for match in re.finditer(r"\S+", text):
+    for match in _TOKEN_RE.finditer(text):
         raw = match.group()
+        variants, is_foreign = expand_token_spoken_variants(raw)
+        variant_forms = tuple(tuple(_forms(s) for s in v) for v in variants)
         tokens.append(ScriptToken(len(tokens), raw, text[end:match.start()],
-                                  *expand_token_spoken_variants(raw)))
+                                  variants, is_foreign, variant_forms))
         end = match.end()
     return tokens
 
@@ -76,17 +82,26 @@ def token_payload(tokens):
 class VietnameseAligner:
     def __init__(self):
         self.tokens = []
+        self._next_word: list[int | None] = []
         self.reset()
 
     def load_script(self, text: str):
         self.tokens = tokenize(text)
+        n = len(self.tokens)
+        next_word: list[int | None] = [None] * (n + 1)
+        nxt: int | None = None
+        for i in range(n - 1, -1, -1):
+            next_word[i + 1] = nxt
+            if self.tokens[i].variants:
+                nxt = i
+        next_word[0] = nxt
+        self._next_word = next_word
         self.reset()
 
     def _next(self, index):
-        index += 1
-        while index < len(self.tokens) and not self.tokens[index].variants:
-            index += 1
-        return index if index < len(self.tokens) else None
+        if -1 <= index < len(self._next_word) - 1:
+            return self._next_word[index + 1]
+        return None
 
     @property
     def active_index(self):
@@ -101,9 +116,12 @@ class VietnameseAligner:
     def reset_asr_history(self):
         self._active_segment_id = None
         self._committed_asr_len = 0
+        self._last_raw_text: str | None = None
         self._last_words = []
         self._last_match = None
-        self._rate_events: list[tuple[float, int]] = []
+        self._last_was_on_script = False
+        self._last_confidence = 0.0
+        self._rate_events: deque[tuple[float, int]] = deque()
         self.speaking_rate_sps = 0.0
         self.on_script = False
         self.confidence = 0.0
@@ -115,56 +133,85 @@ class VietnameseAligner:
     def reset(self):
         self.seek(-1)
 
-    def _read(self, index, words, pos):
+    def _read(self, index, word_forms, pos):
         """Best complete reading and whether the ASR ends mid-reading."""
         best = (0, 0.0)
         partial = False
-        for variant in self.tokens[index].variants:
+        n_words = len(word_forms)
+        v_forms = self.tokens[index].variant_forms or tuple(
+            tuple(_forms(s) for s in v) for v in self.tokens[index].variants
+        )
+        for variant in v_forms:
+            v_len = len(variant)
             total = 0.0
-            for offset, syllable in enumerate(variant):
-                if pos + offset >= len(words):
+            for offset, (s_exact, s_plain, s_sound) in enumerate(variant):
+                if pos + offset >= n_words:
                     partial = True
                     break
-                similarity = syllable_similarity(syllable, words[pos + offset])
-                if similarity < .72:
+                w_exact, w_plain, w_sound = word_forms[pos + offset]
+                if s_exact == w_exact:
+                    total += 1.0
+                elif s_plain == w_plain:
+                    total += .84
+                elif s_sound == w_sound:
+                    total += .72
+                else:
                     break
-                total += similarity
             else:
-                best = max(best, (len(variant), total / len(variant)))
+                avg = total / v_len
+                if (v_len, avg) > best:
+                    best = (v_len, avg)
         return *best, partial
 
-    def _locate(self, words, pos):
+    def _locate(self, word_forms, pos):
         """Prefer direct matches, then nearby OOV bridges and corroborated jumps."""
         index = self.active_index
         if index is None:
             return None
         all_foreign = True
-        for gap in range(17):
+        n_words = len(word_forms)
+        for gap in range(48):
             token = self.tokens[index]
-            length, score, partial = self._read(index, words, pos)
+            length, score, partial = self._read(index, word_forms, pos)
             if not gap and partial and not length:
                 return index, 0, .72
             if length:
                 if not gap:
                     return index, length, score
-                bridge = all_foreign and not token.is_foreign_or_oov
-                if bridge and gap == 1 and score >= .84:
-                    return index, length, score
-                if bridge and gap == 2 and pos > self._committed_asr_len and score == 1:
-                    return index, length, score
-
-                # Require a second syllable before jumping. Consume both anchors together.
                 last, count, average = index, length, score
-                following = self._next(index)
-                if length == 1 and following is not None and pos + length < len(words):
-                    n, s, _ = self._read(following, words, pos + length)
-                    if n:
+                if gap < 17:
+                    bridge = all_foreign and not token.is_foreign_or_oov
+                    if bridge and gap == 1 and score >= .84:
+                        return index, length, score
+                    if bridge and gap == 2 and pos > self._committed_asr_len and score == 1:
+                        return index, length, score
+
+                    # Require a second syllable before jumping. Consume both anchors together.
+                    following = self._next(index)
+                    if length == 1 and following is not None and pos + length < n_words:
+                        n, s, _ = self._read(following, word_forms, pos + length)
+                        if n:
+                            count += n
+                            last = following
+                            average = (score + n * s) / count
+                    if count >= 2 and (average - .012 * gap >= .80 or
+                                       (bridge and gap == 2 and average >= .82)):
+                        return last, count, average
+                else:
+                    matched_tokens = 1
+                    total_score = length * score
+                    following = self._next(index)
+                    while matched_tokens < 3 and following is not None and pos + count < n_words:
+                        n, s, _ = self._read(following, word_forms, pos + count)
+                        if not n:
+                            break
                         count += n
+                        total_score += n * s
                         last = following
-                        average = (score + n * s) / count
-                if count >= 2 and (average - .012 * gap >= .80 or
-                                   (bridge and gap == 2 and average >= .82)):
-                    return last, count, average
+                        matched_tokens += 1
+                        following = self._next(following)
+                    if matched_tokens >= 3 and total_score / count >= .84:
+                        return last, count, total_score / count
             all_foreign = all_foreign and token.is_foreign_or_oov
             index = self._next(index)
             if index is None:
@@ -175,9 +222,11 @@ class VietnameseAligner:
         # Keep incomplete readings available for revisions and phrase jumps.
         matched = 0
         pos = self._committed_asr_len
+        word_forms = [_forms(w) for w in words]
+        n_words = len(word_forms)
         self.on_script = False
-        while pos < len(words) and self.active_index is not None:
-            result = self._locate(words, pos)
+        while pos < n_words and self.active_index is not None:
+            result = self._locate(word_forms, pos)
             if result is None:
                 pos += 1
                 self.on_script = False
@@ -199,37 +248,55 @@ class VietnameseAligner:
         if segment_id != self._active_segment_id:
             self._active_segment_id = segment_id
             self._committed_asr_len = 0
+            self._last_raw_text = None
             self._last_words = []
             self.on_script = False
+            self._last_was_on_script = False
+            self._last_confidence = 0.0
 
-        words = [w for raw in unicodedata.normalize("NFC", text.lower()).split()
-                 if (w := raw.strip(PUNCTUATION))]
         # Zipformer may finish a word after its audio has gone quiet. VAD
         # controls scrolling, never whether a new hypothesis is consumed.
         matched = 0
-        if words != self._last_words:
-            self._last_words = words
-            matched = self._consume(words)
-            if matched or (vad_speech and self.on_script):
-                if matched:
-                    self._rate_events.append((now, matched))
-                    cutoff = now - 2.5
-                    while len(self._rate_events) > 2 and self._rate_events[0][0] < cutoff:
-                        self._rate_events.pop(0)
-                    if len(self._rate_events) >= 2:
-                        span = self._rate_events[-1][0] - self._rate_events[0][0]
-                        if span >= .15:
-                            total = sum(count for _, count in self._rate_events[1:])
-                            window_rate = max(1.5, min(7.5, total / span))
-                            self.speaking_rate_sps = (
-                                .65 * self.speaking_rate_sps + .35 * window_rate
-                                if self.speaking_rate_sps else window_rate
-                            )
-                self._last_match = now
+        if text != self._last_raw_text:
+            self._last_raw_text = text
+            words = [w for raw in unicodedata.normalize("NFC", text.lower()).split()
+                     if (w := raw.strip(PUNCTUATION))]
+            if words != self._last_words:
+                self._last_words = words
+                if len(words) < self._committed_asr_len:
+                    self._committed_asr_len = len(words)
+                matched = self._consume(words)
+                if matched or (vad_speech and self.on_script):
+                    if matched:
+                        self._rate_events.append((now, matched))
+                        cutoff = now - 2.5
+                        while len(self._rate_events) > 1 and self._rate_events[0][0] < cutoff:
+                            self._rate_events.popleft()
+                        if len(self._rate_events) >= 2:
+                            span = self._rate_events[-1][0] - self._rate_events[0][0]
+                            if span >= .15:
+                                total = sum(count for _, count in islice(self._rate_events, 1, None))
+                                window_rate = max(1.5, min(7.5, total / span))
+                                self.speaking_rate_sps = (
+                                    .65 * self.speaking_rate_sps + .35 * window_rate
+                                    if self.speaking_rate_sps else window_rate
+                                )
+                    self._last_was_on_script = True
+                    self._last_confidence = self.confidence
+                    self._last_match = now
+                else:
+                    self._last_was_on_script = False
 
-        if (is_endpoint or (not vad_speech and not matched) or self._last_match is None
-                or now - self._last_match >= .60):
+        if is_endpoint:
+            self._last_was_on_script = False
             self.on_script = False
+        elif (not vad_speech and not matched) or self._last_match is None or now - self._last_match >= .60:
+            self.on_script = False
+            if self._last_match is None or now - self._last_match >= .60:
+                self._last_was_on_script = False
+        elif vad_speech and self._last_was_on_script:
+            self.on_script = True
+            self.confidence = self._last_confidence
         if not self.on_script:
             self.confidence = 0.0
         return self.state()

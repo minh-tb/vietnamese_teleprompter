@@ -26,6 +26,7 @@ def test_real_zipformer_decode_endpoint_and_hard_reset():
         assert rms == pytest.approx(level / 32768) and speech is expected
     with pytest.raises(ValueError):
         session.accept_pcm16(b"x")
+    assert [0 if p is None else len(p) for p in session._ZERO_PADS] == list(session.STAGGER_PADS)
 
 
 def test_staggered_cadence_and_monotonic_merge():

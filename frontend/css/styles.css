@@ -161,7 +161,7 @@ input[type=checkbox]:checked::before { transform: translateX(15px); background: 
 .rate { color: var(--soft); font-size: 12px; margin-top: 6px; }
 
 /* Only the script layer is optically reversed. */
-#prompter { position: fixed; inset: 0; --marker-y: var(--tp-eye); }
+#prompter { position: fixed; inset: 0; overflow: clip; --marker-y: var(--tp-eye); }
 #prompter.quiet-cursor { cursor: none; }
 #stage { position: absolute; inset: 0; transform-origin: center var(--tp-eye); transform: scaleX(var(--flip-h)) scaleY(var(--flip-v)); }
 #track { position: relative; padding-block: 0.25em; font-size: var(--tp-size); letter-spacing: var(--tp-spacing); white-space: pre-wrap; will-change: transform; user-select: none; }

@@ -113,6 +113,13 @@
           </div>
           <div class="rate"><span id="rate"></span><span id="multiplier"></span></div>
           </div>
+          <div id="voice-speed-row">
+          <div class="control">
+            <label for="voiceSpeed">Voice scroll speed</label>
+            <div class="value"><input aria-label="Voice scroll speed value" id="voiceSpeed-value" type="number" min="0.4" max="2.0" step="0.1">×</div>
+            <input type="range" id="voiceSpeed" data-setting min="0.4" max="2.0" step="0.1">
+          </div>
+          </div>
           <div id="mic-row">
             <label for="device">Microphone</label>
             <select id="device" data-setting><option value="">Default microphone</option></select>

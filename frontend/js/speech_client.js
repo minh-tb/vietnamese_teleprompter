@@ -23,6 +23,7 @@ export class SpeechClient {
     const ws = this.ws = new WebSocket((protocol === 'https:' ? 'wss:' : 'ws:') + '//' + host + '/ws/speech');
     this.pending = 0;
     this.queue = [];
+    this._fatalError = false;
     ws.onopen = () => {
       this.control('init_script', {text});
       for (const args of this.queue) this.control(...args);
@@ -38,16 +39,19 @@ export class SpeechClient {
       if (msg.type === 'pong') this.onLatency(performance.now() - msg.t0);
       if (msg.type === 'error') {
         this.pending = 0;
+        this._fatalError = true;
         this.onError(msg.message);
       }
       if (msg.type === 'alignment') {
+        this._fatalError = false;
         if (msg.ack) this.pending = Math.max(0, this.pending - 1);
         if (!this.pending) this.onAlignment(msg);
       }
     };
-    ws.onclose = () => {
+    ws.onclose = event => {
+      const suppress = this._fatalError && event?.code === 1011;
       this.close();
-      this.onError('Voice link disconnected. Reopen the prompter or use Manual.');
+      if (!suppress) this.onError('Voice link disconnected. Reopen the prompter or use Manual.');
     };
   }
 
@@ -61,7 +65,9 @@ export class SpeechClient {
   }
 
   async listen(deviceId, isPlaying, options = {}) {
-    if (!this.ws) throw new Error('Reopen the prompter to reconnect voice tracking.');
+    if (!this.ws || this.ws.readyState >= WebSocket.CLOSING) {
+      throw new Error('Reopen the prompter to reconnect voice tracking.');
+    }
     return this.capture(deviceId, data => {
       if (isPlaying() && !this.pending && this.ws?.readyState === WebSocket.OPEN &&
           this.ws.bufferedAmount < 8192) {
@@ -80,44 +86,54 @@ export class SpeechClient {
     this.release();
     const generation = this.generation;
     const context = this.context = new AudioContext({ latencyHint: 'interactive' });
-    await context.resume();
-    if (generation !== this.generation) return;
-    const raw = Boolean(options.rawMic);
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        channelCount: 1,
-        echoCancellation: false,
-        noiseSuppression: !raw,
-        autoGainControl: !raw,
-        ...(deviceId ? {deviceId: {exact:deviceId}} : {})
-      },
-      video: false
-    });
-    if (generation !== this.generation) {
-      stream.getTracks().forEach(track => track.stop());
-      return;
-    }
-    this.stream = stream;
-    this.track = stream.getAudioTracks()[0];
-    this.track.onended = () => this.onError('Microphone disconnected.');
-    await context.audioWorklet.addModule(new URL('./pcm-processor.js', import.meta.url));
-    if (generation !== this.generation) return;
-    const processor = this.processor = new AudioWorkletNode(context, 'mono-pcm', {
-      channelCount: 1, channelCountMode: 'explicit',
-      numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1]
-    });
-    processor.onprocessorerror = () => this.onError('Microphone processing stopped. Try again.');
-    processor.port.onmessage = ({data}) => {
-      if (generation === this.generation) onFrame(data);
+    context.onstatechange = () => {
+      if (generation === this.generation && context.state === 'suspended') {
+        context.resume().catch(() => {});
+      }
     };
-    // Retain the full graph and keep the worklet pulled by a silent output.
-    this.source = context.createMediaStreamSource(stream);
-    this.sink = context.createGain();
-    this.sink.gain.value = 0;
-    this.source.connect(processor);
-    processor.connect(this.sink);
-    this.sink.connect(context.destination);
-    await context.resume();
+    try {
+      await context.resume();
+      if (generation !== this.generation) return;
+      const raw = Boolean(options.rawMic);
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          channelCount: 1,
+          echoCancellation: false,
+          noiseSuppression: !raw,
+          autoGainControl: !raw,
+          ...(deviceId ? {deviceId: {exact:deviceId}} : {})
+        },
+        video: false
+      });
+      if (generation !== this.generation) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+      this.stream = stream;
+      this.track = stream.getAudioTracks()[0];
+      this.track.onended = () => this.onError('Microphone disconnected.');
+      await context.audioWorklet.addModule(new URL('./pcm-processor.js', import.meta.url));
+      if (generation !== this.generation) return;
+      const processor = this.processor = new AudioWorkletNode(context, 'mono-pcm', {
+        channelCount: 1, channelCountMode: 'explicit',
+        numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1]
+      });
+      processor.onprocessorerror = () => this.onError('Microphone processing stopped. Try again.');
+      processor.port.onmessage = ({data}) => {
+        if (generation === this.generation) onFrame(data);
+      };
+      // Retain the full graph and keep the worklet pulled by a silent output.
+      this.source = context.createMediaStreamSource(stream);
+      this.sink = context.createGain();
+      this.sink.gain.value = 0;
+      this.source.connect(processor);
+      processor.connect(this.sink);
+      this.sink.connect(context.destination);
+      await context.resume();
+    } catch (err) {
+      if (generation === this.generation) this.release();
+      throw err;
+    }
   }
 
   release() {
@@ -133,7 +149,8 @@ export class SpeechClient {
     this.source = this.processor = this.sink = null;
     if (this.track) this.track.onended = null;
     this.stream?.getTracks().forEach(track => track.stop());
-    this.context?.close();
+    if (this.context) this.context.onstatechange = null;
+    this.context?.close()?.catch?.(() => {});
     this.track = this.stream = this.context = null;
     this.framesSent = 0;
   }

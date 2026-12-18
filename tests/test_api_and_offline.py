@@ -1,9 +1,12 @@
 import json
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from backend.main import create_app, parse_args
 
@@ -23,7 +26,9 @@ def test_health_static_and_tokenization(client):
     assert health["offline"] and health["model_loaded"] and health["status"] == "ok"
     assert Path(health["model_dir"]).is_dir()
     assert client.get("/").status_code == 200
-    assert "javascript" in client.get("/js/pcm-processor.js").headers["content-type"]
+    pcm_res = client.get("/js/pcm-processor.js")
+    assert "javascript" in pcm_res.headers["content-type"]
+    assert pcm_res.headers.get("cache-control") == "no-cache"
     result = client.post("/api/tokenize", json={"text": "Đạt — 100%\n\nmục tiêu."}).json()
     assert [t["raw"] for t in result["tokens"]] == ["Đạt", "—", "100%", "mục", "tiêu."]
     assert result["stats"] == {"word_count": 4, "syllable_count": 7, "estimated_seconds_at_150wpm": 1.6}
@@ -92,3 +97,30 @@ def test_offline_privacy_and_portability():
             files.append(path)
     for path in files:
         assert not re.search(r"(?i)(?:c:[\\/]+users[\\/]+|d:[\\/]+teleprompter)", path.read_text(encoding="utf-8")), path
+
+
+def test_websocket_origin_and_malformed_controls(client):
+    with pytest.raises(WebSocketDisconnect) as exc_info:
+        with client.websocket_connect("/ws/speech", headers={"origin": "http://evil.example"}):
+            pass
+    assert exc_info.value.code == 1008
+
+    with client.websocket_connect("/ws/speech", headers={"origin": "http://TESTSERVER"}) as ws:
+        ws.send_text("{not-json")
+        assert ws.receive_json() == {"type": "error", "message": "Invalid speech control"}
+        ws.send_json([1, 2, 3])
+        assert ws.receive_json() == {"type": "error", "message": "Invalid speech control"}
+        ws.send_json({"type": "ping", "t0": 99})
+        assert ws.receive_json() == {"type": "pong", "t0": 99}
+
+
+def test_download_model_cli_standalone_help():
+    res = subprocess.run(
+        [sys.executable, str(PROJECT_ROOT / "scripts" / "download_model.py"), "--help"],
+        cwd=str(PROJECT_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 0, res.stderr
+    assert "--model-dir" in res.stdout

@@ -34,9 +34,16 @@ class Script(Text):
     title: str
 
 
+class NoCacheStaticFiles(StaticFiles):
+    async def get_response(self, path: str, scope):
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 async def speech_socket(ws: WebSocket):
     origin = ws.headers.get("origin")
-    if origin and urlsplit(origin).netloc != ws.headers.get("host"):
+    if origin and urlsplit(origin).netloc.lower() != (ws.headers.get("host") or "").lower():
         await ws.close(code=1008)
         return
     await ws.accept()
@@ -67,7 +74,10 @@ async def speech_socket(ws: WebSocket):
                 reply = {}
             else:
                 try:
-                    msg = json.loads(packet["text"])
+                    text_payload = packet.get("text")
+                    if text_payload is None:
+                        raise ValueError
+                    msg = json.loads(text_payload)
                     if not isinstance(msg, dict):
                         raise ValueError
                     kind = msg["type"]
@@ -89,7 +99,7 @@ async def speech_socket(ws: WebSocket):
                         aligner.reset()
                     else:
                         raise ValueError
-                except (KeyError, ValueError):
+                except (KeyError, ValueError, TypeError):
                     await ws.send_json({"type": "error", "message": "Invalid speech control"})
                     continue
                 segment, text, rms, speech = session.segment_id, "", 0.0, False
@@ -97,7 +107,7 @@ async def speech_socket(ws: WebSocket):
             await ws.send_json({"type": "alignment", **aligner.state(), **reply,
                                 "rms": rms, "vad_speech": speech,
                                 "segment_id": segment, "partial_text": text})
-    except WebSocketDisconnect:
+    except (WebSocketDisconnect, RuntimeError):
         pass
 
 
@@ -112,10 +122,16 @@ def create_app(script_path: Path | None = None, browser_url=None):
         except (OSError, RuntimeError):
             logging.exception("Voice model could not load. Manual mode is still available.")
             app.state.recognizer = None
+        browser_timer = None
         if browser_url:
-            threading.Timer(.6, webbrowser.open, args=(browser_url,)).start()
-        yield
-        app.state.recognizer = None
+            browser_timer = threading.Timer(.6, webbrowser.open, args=(browser_url,))
+            browser_timer.start()
+        try:
+            yield
+        finally:
+            if browser_timer is not None:
+                browser_timer.cancel()
+            app.state.recognizer = None
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.recognizer = None
@@ -152,7 +168,7 @@ def create_app(script_path: Path | None = None, browser_url=None):
         return token_payload(tokenize(body.text))
 
     app.websocket("/ws/speech")(speech_socket)
-    app.mount("/", StaticFiles(directory=frontend_dir(), html=True, check_dir=False))
+    app.mount("/", NoCacheStaticFiles(directory=frontend_dir(), html=True, check_dir=False))
     return app
 
 
@@ -227,12 +243,14 @@ def run_server(argv=None):
         if not args.no_browser:
             webbrowser.open(url)
         return
+    use_colors = bool(sys.stderr and getattr(sys.stderr, "isatty", lambda: False)())
     uvicorn.run(
         app if args.no_browser else create_app(browser_url=url),
         host=args.host,
         port=port,
         ssl_certfile=args.ssl_certfile,
         ssl_keyfile=args.ssl_keyfile,
+        use_colors=use_colors,
     )
 
 

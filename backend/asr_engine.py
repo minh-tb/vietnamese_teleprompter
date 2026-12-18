@@ -30,12 +30,13 @@ def load_recognizer(model_dir_path: Path | None = None):
         enable_endpoint_detection=True,
         rule1_min_trailing_silence=3.0,
         rule2_min_trailing_silence=2.0,
-        rule3_min_utterance_length=15.0,
+        rule3_min_utterance_length=30.0,
     )
 
 
 class StreamingASRSession:
     STAGGER_PADS = (0, 1707, 3413)  # 0ms, 106.7ms, 213.3ms at 16kHz
+    _ZERO_PADS = tuple(np.zeros(pad, dtype=np.float32) if pad else None for pad in STAGGER_PADS)
 
     def __init__(self, recognizer):
         self.recognizer = recognizer
@@ -47,16 +48,14 @@ class StreamingASRSession:
 
     def _new_streams(self):
         streams = []
-        for pad in self.STAGGER_PADS:
+        for pad_buf in self._ZERO_PADS:
             stream = self.recognizer.create_stream()
-            if pad:
-                stream.accept_waveform(16000, np.zeros(pad, dtype=np.float32))
+            if pad_buf is not None:
+                stream.accept_waveform(16000, pad_buf)
             streams.append(stream)
         return streams
 
     def _reset_streams(self):
-        for stream in self.streams:
-            self.recognizer.reset(stream)
         self.streams = self._new_streams()
         self.stream = self.streams[0]
         self._best_words = []
@@ -84,16 +83,26 @@ class StreamingASRSession:
     def accept_pcm16(self, pcm_bytes: bytes) -> tuple[int, str, bool, float, bool]:
         if not pcm_bytes or len(pcm_bytes) % 2:
             raise ValueError("Expected whole PCM16 samples")
-        samples = np.frombuffer(pcm_bytes, dtype="<i2").astype(np.float32) / 32768.0
-        rms = float(np.sqrt(np.mean(samples * samples)))
+        samples = np.frombuffer(pcm_bytes, dtype="<i2").astype(np.float32)
+        np.multiply(samples, 1.0 / 32768.0, out=samples)
+        rms = float(np.sqrt(np.dot(samples, samples) / samples.size))
         for stream in self.streams:
             stream.accept_waveform(16000, samples)
-            decoded = False
-            while self.recognizer.is_ready(stream):
-                self.recognizer.decode_stream(stream)
-                decoded = True
-            if decoded:
-                result = self.recognizer.get_result(stream)
+        decoded = [False] * len(self.streams)
+        while True:
+            ready = [i for i, s in enumerate(self.streams) if self.recognizer.is_ready(s)]
+            if not ready:
+                break
+            if len(ready) > 1 and hasattr(self.recognizer, "decode_streams"):
+                self.recognizer.decode_streams([self.streams[i] for i in ready])
+            else:
+                for i in ready:
+                    self.recognizer.decode_stream(self.streams[i])
+            for i in ready:
+                decoded[i] = True
+        for i, was_decoded in enumerate(decoded):
+            if was_decoded:
+                result = self.recognizer.get_result(self.streams[i])
                 text = result if isinstance(result, str) else result.text
                 self._merge_hypothesis(text)
         endpoint = self.recognizer.is_endpoint(self.streams[0])

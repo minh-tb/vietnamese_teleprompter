@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 const root = document.documentElement;
 const defaults = {
   mode:'voice', family:'sans', size:64, line:1.45, spacing:0, align:'center', width:82,
-  speed:65, damping:220, eye:38, marker:'Pointers', delay:'0', device:'',
+  speed:65, voiceSpeed:1, damping:220, eye:38, marker:'Pointers', delay:'0', device:'',
   theme:0, foreground:'#ffffff', background:'#000000', dim:30,
   flipH:false, flipV:false, rawMic:false, debug:false
 };
@@ -22,8 +22,37 @@ const themes = [
   ['#6aff87','#000000'], ['#191b20','#fcf9f0']
 ];
 const prefs = {...defaults};
-try { Object.assign(prefs, JSON.parse(localStorage.getItem('cue.settings'))); } catch {}
-let analysis, scriptText, editTimer, toastTimer, quietTimer;
+try {
+  const saved = JSON.parse(localStorage.getItem('cue.settings'));
+  if (saved && typeof saved === 'object') {
+    for (const [k, def] of Object.entries(defaults)) {
+      if (!Object.hasOwn(saved, k)) continue;
+      const v = saved[k];
+      if (typeof def === 'boolean') prefs[k] = Boolean(v);
+      else if (typeof def === 'number') {
+        if (typeof v === 'number' && Number.isFinite(v)) prefs[k] = v;
+      } else if (typeof v === 'string') {
+        prefs[k] = v;
+      }
+    }
+    if (!['voice', 'manual'].includes(prefs.mode)) prefs.mode = defaults.mode;
+    if (!Object.hasOwn(families, prefs.family)) prefs.family = defaults.family;
+    if (!['left', 'center'].includes(prefs.align)) prefs.align = defaults.align;
+    if (!['Pointers', 'Band', 'Hidden'].includes(prefs.marker)) prefs.marker = defaults.marker;
+    if (prefs.theme < 0 || prefs.theme > 5 || !Number.isInteger(prefs.theme)) prefs.theme = defaults.theme;
+    prefs.voiceSpeed = Math.round(Math.max(.4, Math.min(2, prefs.voiceSpeed)) * 10) / 10;
+  }
+} catch {}
+const settingInputs = [...document.querySelectorAll('[data-setting]')];
+const themeButtons = [...document.querySelectorAll('[data-theme]')];
+const sizeButtons = [...document.querySelectorAll('[data-size]')];
+themeButtons.forEach((button, i) => {
+  button.style.setProperty('--fg', themes[i]?.[0]);
+  button.style.setProperty('--bg', themes[i]?.[1]);
+});
+const measureCtx = document.createElement('canvas').getContext('2d');
+let analysis, analysisVersion = 0, scriptText, editTimer, toastTimer, quietTimer;
+let rateCacheKey = '', rateCacheLines = 1, lastMode = null;
 let presenting = false, playing = false, starting = false, generation = 0;
 let playedMs = 0, startedAt = 0, elapsedSeconds = 0;
 let lastAlignment, lastUpdate, eyeY, requestNumber = 0;
@@ -83,20 +112,24 @@ new ResizeObserver(alignSample).observe($('excerpt'));
 function updateRate() {
   if (!analysis) return;
   const {word_count:words, syllable_count:syllables} = analysis.stats;
-  const ctx = document.createElement('canvas').getContext('2d');
-  ctx.font = '600 ' + prefs.size + 'px ' + families[prefs.family];
-  const width = innerWidth * prefs.width / 100;
-  let lines = 1, used = 0;
-  const space = ctx.measureText(' ').width + prefs.spacing;
-  for (const token of analysis.tokens) {
-    const advance = ctx.measureText(token.raw).width + token.raw.length * prefs.spacing;
-    if (token.space.includes('\n') || (used && used + advance > width)) {
-      lines += token.space.split('\n').length - 1 || 1;
-      used = 0;
+  const key = `${analysisVersion}|${prefs.family}|${prefs.size}|${prefs.spacing}|${prefs.width}|${innerWidth}`;
+  if (key !== rateCacheKey) {
+    measureCtx.font = '600 ' + prefs.size + 'px ' + families[prefs.family];
+    const width = innerWidth * prefs.width / 100;
+    let lines = 1, used = 0;
+    const space = measureCtx.measureText(' ').width + prefs.spacing;
+    for (const token of analysis.tokens) {
+      const advance = measureCtx.measureText(token.raw).width + token.raw.length * prefs.spacing;
+      if (token.space.includes('\n') || (used && used + advance > width)) {
+        lines += token.space.split('\n').length - 1 || 1;
+        used = 0;
+      }
+      used += advance + space;
     }
-    used += advance + space;
+    rateCacheKey = key;
+    rateCacheLines = lines;
   }
-  const factor = 60 * prefs.speed / (lines * prefs.size * prefs.line);
+  const factor = 60 * prefs.speed / (rateCacheLines * prefs.size * prefs.line);
   $('rate').textContent = Math.round(syllables * factor) + ' SPM · ' + Math.round(words * factor) + ' WPM';
   $('multiplier').textContent = (.1 + (prefs.speed - 5) * 19.9 / 645).toFixed(1) + '×';
 }
@@ -111,6 +144,7 @@ function edited() {
       const result = await api('tokenize', 'POST', {text});
       if (id !== requestNumber) return;
       analysis = result;
+      analysisVersion++;
       scriptText = text;
       const stats = result.stats;
       $('words').textContent = stats.word_count + ' words';
@@ -142,24 +176,20 @@ function settings() {
   };
   for (const [key, value] of Object.entries(vars)) root.style.setProperty('--' + key, value);
   document.body.dataset.marker = p.marker;
-  document.querySelectorAll('[data-setting]').forEach(input => {
+  for (const input of settingInputs) {
     const value = p[input.id];
     if (input.type === 'checkbox') input.checked = value;
     else input.value = value;
     if (input.type === 'range') {
-      $(input.id + '-value').value = value;
+      $(input.id + '-value').value = input.id === 'voiceSpeed' ? value.toFixed(1) : value;
       input.style.setProperty('--fill', 100 * (value - input.min) / (input.max - input.min) + '%');
     }
-  });
-  document.querySelectorAll('[data-theme]').forEach((button, i) => {
-    button.style.setProperty('--fg', themes[i]?.[0]);
-    button.style.setProperty('--bg', themes[i]?.[1]);
-    button.setAttribute('aria-pressed', String(p.theme === i));
-  });
-  document.querySelectorAll('[data-size]').forEach(button =>
-    button.setAttribute('aria-pressed', String(p.size === +button.dataset.size)));
+  }
+  themeButtons.forEach((button, i) => button.setAttribute('aria-pressed', String(p.theme === i)));
+  for (const button of sizeButtons) button.setAttribute('aria-pressed', String(p.size === +button.dataset.size));
   $('custom').hidden = p.theme !== 5;
-  $('speed-row').hidden = $('paddle').hidden = $('velocity').hidden = !manual;
+  $('speed-row').hidden = $('paddle').hidden = !manual;
+  $('voice-speed-row').hidden = manual;
   $('debug-card').hidden = !p.debug;
   for (const id of ['manual','voice']) pressed(id, p.mode === id);
   for (const id of ['left','center']) pressed(id, p.align === id);
@@ -168,10 +198,14 @@ function settings() {
   pressed('mirror', p.flipH);
   pressed('mirrorV', p.flipV);
   pressed('diagnostics', p.debug);
-  $('mode').replaceChildren(icon(manual ? 'manual' : 'mic'), manual ? 'Manual' : 'Voice Follow');
+  if (lastMode !== p.mode) {
+    lastMode = p.mode;
+    $('mode').replaceChildren(icon(manual ? 'manual' : 'mic'), manual ? 'Manual' : 'Voice Follow');
+  }
   $('px').textContent = p.size + 'px';
-  $('pxs').textContent = p.speed + ' px/s';
-  Object.assign(scroll, {mode:p.mode, speed:p.speed, damping:p.damping});
+  $('pxs').textContent = manual ? p.speed + ' px/s' : p.voiceSpeed.toFixed(1) + '×';
+  $('velocity').title = manual ? 'Manual speed (Up/Down)' : 'Voice follow speed (Up/Down)';
+  Object.assign(scroll, {mode:p.mode, speed:p.speed, voiceSpeed:p.voiceSpeed, damping:p.damping});
   if (!presenting) alignSample();
   if (!presenting && manual) updateRate();
 }
@@ -181,11 +215,12 @@ function change(key, value) {
   if ($(key)?.type === 'range') {
     const input = $(key);
     input.value = value;
+    if (!Number.isFinite(input.valueAsNumber)) return;
     value = input.valueAsNumber;
   }
   prefs[key] = value;
   settings();
-  if (presenting && key === 'size') karaoke.measure();
+  if (presenting && key === 'size') karaoke.scheduleMeasure();
 }
 
 async function microphones() {
@@ -204,6 +239,7 @@ async function microphones() {
 
 function layout() {
   if (!presenting || !karaoke.offsets?.length) return;
+  $('prompter').scrollTop = $('stage').scrollTop = 0;
   eyeY = innerHeight * prefs.eye / 100;
   scroll.min = karaoke.offsets[0] - eyeY;
   scroll.max = karaoke.offsets.at(-1) - eyeY;
@@ -214,11 +250,15 @@ function activeY() {
   return (karaoke.offsets[karaoke.active] ?? karaoke.offsets.at(-1)) - eyeY;
 }
 
-function continuousActiveY() {
-  const y = karaoke.continuousOffsets?.[karaoke.active]
-    ?? karaoke.offsets[karaoke.active]
+function continuousY(index) {
+  const y = karaoke.continuousOffsets?.[index]
+    ?? karaoke.offsets[index]
     ?? karaoke.offsets.at(-1);
   return y - eyeY;
+}
+
+function continuousActiveY() {
+  return continuousY(karaoke.active);
 }
 
 function fontSizeStep(size, dir) {
@@ -238,6 +278,7 @@ function updateMicStatus() {
 }
 
 function debug() {
+  if (!prefs.debug) return;
   const a = lastAlignment;
   const live = Boolean(a?.on_script && scroll.onScript);
   $('badge').textContent = live ? 'On script' : !playing ? 'Paused' : prefs.mode === 'manual' ? 'Manual' : 'Waiting';
@@ -270,7 +311,8 @@ function alignment(msg) {
   lastAlignment = msg;
   lastUpdate = performance.now();
   if (prefs.mode === 'voice' && playing && !msg.ack) {
-    if (msg.cursor_index !== confirmedCursor) {
+    const advanced = msg.cursor_index !== confirmedCursor;
+    if (advanced) {
       confirmedCursor = msg.cursor_index;
       predictedCursor = confirmedCursor;
       lastConfirmAt = lastUpdate;
@@ -280,10 +322,15 @@ function alignment(msg) {
     }
     karaoke.update(predictedCursor);
     scroll.target = continuousActiveY();
+    if (advanced || msg.on_script) {
+      const confirmedY = continuousY(nextWordIndex(confirmedCursor));
+      const clampedConfirmedY = Math.max(scroll.min, Math.min(scroll.max, confirmedY));
+      scroll.confirmedTarget = Math.max(scroll.confirmedTarget, clampedConfirmedY);
+    }
     scroll.onScript = msg.on_script;
     const line = prefs.size * prefs.line;
     const lines = (scroll.max - scroll.min) / line + 1;
-    scroll.feed = msg.speaking_rate_sps * line * lines / analysis.stats.syllable_count;
+    scroll.feed = msg.speaking_rate_sps * line * lines / Math.max(1, analysis?.stats?.syllable_count || 1);
   }
   if (prefs.debug) debug();
 }
@@ -340,6 +387,7 @@ function pause() {
   }
   generation++;
   starting = playing = scroll.onScript = false;
+  scroll.confirmedTarget = -Infinity;
   if (predictedCursor !== confirmedCursor) {
     predictedCursor = confirmedCursor;
     karaoke.update(confirmedCursor);
@@ -358,6 +406,10 @@ async function play() {
   showPlay();
   try {
     if (prefs.mode === 'voice') {
+      if (!voice.ws || voice.ws.readyState >= WebSocket.CLOSING) {
+        voice.connect(scriptText);
+        if (confirmedCursor >= 0) voice.control('seek_token', {index: confirmedCursor});
+      }
       await voice.listen(
         $('device').value,
         () => playing && presenting && prefs.mode === 'voice',
@@ -527,13 +579,13 @@ let windowed = false;
 function fullscreen() {
   if (fullscreenEl()) {
     windowed = true;
-    leaveFullscreen().catch(() => {});
+    leaveFullscreen().catch(() => { windowed = false; });
   } else enterFullscreen().catch(() => notify('Fullscreen is unavailable.'));
 }
 function onFullscreenChange() {
   if (!fullscreenEl() && !windowed) exit();
   windowed = false;
-  karaoke.measure();
+  karaoke.scheduleMeasure();
 }
 document.addEventListener('fullscreenchange', onFullscreenChange);
 document.addEventListener('webkitfullscreenchange', onFullscreenChange);
@@ -579,8 +631,12 @@ $('full').onclick = fullscreen;
 $('flipH').onclick = $('mirror').onclick = () => change('flipH', !prefs.flipH);
 $('flipV').onclick = $('mirrorV').onclick = () => change('flipV', !prefs.flipV);
 $('diagnostics').onclick = () => { change('debug', !prefs.debug); updateMicStatus(); debug(); };
-$('faster').onclick = () => change('speed', prefs.speed + 5);
-$('slower').onclick = () => change('speed', prefs.speed - 5);
+$('faster').onclick = () => prefs.mode === 'manual'
+  ? change('speed', prefs.speed + 5)
+  : change('voiceSpeed', Math.round(Math.min(2, prefs.voiceSpeed + .1) * 10) / 10);
+$('slower').onclick = () => prefs.mode === 'manual'
+  ? change('speed', prefs.speed - 5)
+  : change('voiceSpeed', Math.round(Math.max(.4, prefs.voiceSpeed - .1) * 10) / 10);
 $('larger').onclick = () => change('size', Math.min(400, prefs.size + fontSizeStep(prefs.size, 1)));
 $('smaller').onclick = () => change('size', Math.max(18, prefs.size - fontSizeStep(prefs.size, -1)));
 $('jog').oninput = event => {
@@ -655,7 +711,7 @@ window.addEventListener('keydown', event => {
     document.body.removeAttribute('data-drawer');
   }
   if (!presenting || event.altKey || event.metaKey || event.ctrlKey ||
-      event.target.matches('textarea,select,input:not([type=range]),[contenteditable]')) return;
+      event.target?.matches?.('textarea,select,input:not([type=range]),[contenteditable]')) return;
   if (key === 'arrowleft' || key === 'arrowright') {
     event.preventDefault();
     scroll.nudge(prefs.size * prefs.line * (key === 'arrowleft' ? -1 : 1));
@@ -664,7 +720,7 @@ window.addEventListener('keydown', event => {
     if (!event.repeat || ['arrowup','arrowdown','[',']'].includes(key)) $(shortcuts[key]).click();
   }
 });
-window.addEventListener('resize', () => presenting ? karaoke.measure() : updateRate());
+window.addEventListener('resize', () => presenting ? karaoke.scheduleMeasure() : updateRate());
 window.addEventListener('pagehide', exit);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && presenting && (playing || starting)) pause();

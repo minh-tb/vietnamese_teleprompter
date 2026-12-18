@@ -1,9 +1,12 @@
 const $ = id => document.getElementById(id);
 
 export async function api(path, method = 'GET', data) {
-  const res = await fetch('/api/' + path, {
-    method, headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)
-  });
+  const init = { method };
+  if (data !== undefined) {
+    init.headers = {'Content-Type':'application/json'};
+    init.body = JSON.stringify(data);
+  }
+  const res = await fetch('/api/' + path, init);
   if (!res.ok) throw new Error('Local server returned ' + res.status + '. Please retry.');
   return res.status === 204 ? null : res.json();
 }
@@ -15,9 +18,23 @@ export function timeLabel(seconds) {
 
 export function scriptLibrary(onEdit, notify) {
   const title = $('title'), editor = $('text'), search = $('search');
+  const itemMeta = new WeakMap();
   let items = [], current = null, saving = false;
   const dirty = () => title.value !== (current?.title ?? '') || editor.value !== (current?.text ?? '');
   const canLeave = () => !saving && (!dirty() || confirm('Discard unsaved changes to this script?'));
+
+  function metaFor(item) {
+    let meta = itemMeta.get(item);
+    if (!meta) {
+      const count = item.text.match(/\S+/g)?.length || 0;
+      meta = {
+        searchText: (item.title + ' ' + item.text).toLocaleLowerCase('vi'),
+        label: count + ' words · ' + timeLabel(count * .4)
+      };
+      itemMeta.set(item, meta);
+    }
+    return meta;
+  }
 
   function status() {
     $('save').disabled = saving || !dirty();
@@ -28,21 +45,22 @@ export function scriptLibrary(onEdit, notify) {
 
   function render() {
     const list = $('scripts');
-    list.replaceChildren();
     const q = search.value.trim().toLocaleLowerCase('vi');
     $('count').textContent = items.length;
+    const fragment = document.createDocumentFragment();
     for (const item of items) {
-      if (!(item.title + ' ' + item.text).toLocaleLowerCase('vi').includes(q)) continue;
+      const meta = metaFor(item);
+      if (q && !meta.searchText.includes(q)) continue;
       const button = $('entry').content.firstElementChild.cloneNode(true);
       button.querySelector('strong').textContent = item.title;
       button.title = item.title;
-      const count = item.text.match(/\S+/g)?.length || 0;
-      button.querySelector('small').textContent = count + ' words · ' + timeLabel(count * .4);
+      button.querySelector('small').textContent = meta.label;
       button.classList.toggle('selected', item.id === current?.id);
       button.onclick = () => { if (canLeave()) select(item); };
-      list.append(button);
+      fragment.append(button);
     }
-    if (!list.childElementCount) list.textContent = q ? 'No matching scripts' : 'No saved scripts yet';
+    if (fragment.childElementCount) list.replaceChildren(fragment);
+    else list.textContent = q ? 'No matching scripts' : 'No saved scripts yet';
   }
 
   function select(item) {
@@ -82,11 +100,14 @@ export function scriptLibrary(onEdit, notify) {
   $('save').onclick = save;
   $('delete').onclick = async () => {
     if (!current || saving || !confirm('Delete “' + current.title + '” from this device?')) return;
+    saving = true;
+    status();
     try {
       await api('scripts/' + current.id, 'DELETE');
       items = items.filter(item => item !== current);
       select(items[0] ?? null);
     } catch (error) { notify(error.message); }
+    finally { saving = false; status(); }
   };
   $('import').onclick = () => $('file').click();
   $('file').onchange = event => {

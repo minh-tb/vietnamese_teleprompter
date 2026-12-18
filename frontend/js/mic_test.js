@@ -1,9 +1,11 @@
 // Match the server's RMS calculation and speech threshold on the worklet PCM.
 export function pcmLevel(buffer) {
   const samples = new Int16Array(buffer);
+  const n = samples.length;
+  if (!n) return {rms: 0, speech: false};
   let energy = 0;
-  for (const sample of samples) energy += sample * sample;
-  const rms = Math.sqrt(energy / samples.length) / 32768;
+  for (let i = 0; i < n; i++) energy += samples[i] * samples[i];
+  const rms = Math.sqrt(energy / n) / 32768;
   return {rms, speech: rms >= .004};
 }
 
@@ -50,7 +52,8 @@ export function studioMicTest(client, refreshDevices) {
 
   async function start() {
     stop();
-    const current = run = {frames:0, ready:false, lastFrame:performance.now()};
+    const now = performance.now();
+    const current = run = {frames:0, ready:false, lastFrame:now, lastSignal:now};
     toggle(true);
     current.timer = setInterval(render, 100);
     try {

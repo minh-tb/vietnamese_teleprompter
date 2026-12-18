@@ -9,6 +9,11 @@ import sys
 import urllib.request
 from pathlib import Path
 
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from backend.asr_engine import load_recognizer
 from backend.paths import model_dir
 
 MODEL_DIR = model_dir()
@@ -84,23 +89,7 @@ def _normalize_tokens_file(tokens_path: Path) -> None:
 
 
 def verify_model_load(model_dir: Path) -> None:
-    import sherpa_onnx
-
-    recognizer = sherpa_onnx.OnlineRecognizer.from_transducer(
-        tokens=str(model_dir / "tokens.txt"),
-        encoder=str(model_dir / "encoder.onnx"),
-        decoder=str(model_dir / "decoder.onnx"),
-        joiner=str(model_dir / "joiner.onnx"),
-        num_threads=2,
-        sample_rate=16000,
-        feature_dim=80,
-        blank_penalty=0.25,
-        decoding_method="greedy_search",
-        enable_endpoint_detection=True,
-        rule1_min_trailing_silence=1.4,
-        rule2_min_trailing_silence=0.8,
-        rule3_min_utterance_length=15.0,
-    )
+    recognizer = load_recognizer(model_dir)
     stream = recognizer.create_stream()
     recognizer.reset(stream)
     print("[OK] sherpa-onnx OnlineRecognizer loaded Vietnamese Zipformer model offline.")

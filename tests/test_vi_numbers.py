@@ -8,7 +8,10 @@ from backend.vi_numbers import expand_token_spoken_variants, verbalize_number_vi
     (105, "một trăm linh năm"), (105, "một trăm lẻ năm"),
     (2026, "hai nghìn không trăm hai mươi sáu"),
     (2026, "hai ngàn không trăm hai sáu"),
-    (2026, "hai ngàn hai sáu"), (1_000_000_000, "một tỷ"),
+    (2026, "hai ngàn hai sáu"),
+    (2026, "hai không hai sáu"),
+    (2026, "hai không hai mươi sáu"),
+    (1_000_000_000, "một tỷ"),
     (2_015_000, "hai triệu không trăm mười lăm nghìn"),
 ])
 def test_readings(number, reading):
